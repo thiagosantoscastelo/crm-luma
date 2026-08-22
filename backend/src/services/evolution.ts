@@ -116,3 +116,29 @@ export async function getQrCode(instance: InstanceCredentials): Promise<{ base64
     return null;
   }
 }
+
+export interface ConfigureWebhookResult {
+  success: boolean;
+  errorMessage?: string;
+}
+
+// Sem isso, uma instancia nova cadastrada no CRM nunca recebe mensagens: a Evolution API so
+// envia eventos pro nosso /webhooks/evolution se o webhook estiver configurado POR INSTANCIA
+// (o webhook global do servidor costuma vir desligado/parcial). Chamado ao criar a instancia
+// e disponivel pra reconfigurar manualmente se falhar ou a instancia for reconectada.
+export async function configureInstanceWebhook(instance: InstanceCredentials, webhookUrl: string): Promise<ConfigureWebhookResult> {
+  try {
+    await clientFor(instance).post(`/webhook/set/${instance.instanceName}`, {
+      webhook: {
+        url: webhookUrl,
+        enabled: true,
+        events: ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE"],
+      },
+    });
+    return { success: true };
+  } catch (err) {
+    const message = axios.isAxiosError(err) ? err.response?.data?.message ?? err.message : String(err);
+    logger.error({ err, instance: instance.instanceName }, "Falha ao configurar webhook da instancia na Evolution API");
+    return { success: false, errorMessage: typeof message === "string" ? message : JSON.stringify(message) };
+  }
+}

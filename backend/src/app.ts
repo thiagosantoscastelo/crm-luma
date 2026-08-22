@@ -23,6 +23,8 @@ import { settingsRouter } from "./modules/settings/settings.routes";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes";
 import { eventsRouter } from "./modules/events/events.routes";
 import { servicesRouter } from "./modules/services/services.routes";
+import { knowledgeRouter } from "./modules/knowledge/knowledge.routes";
+import { aiFilesRouter } from "./modules/ai-files/aiFiles.routes";
 
 export const app = express();
 
@@ -50,6 +52,8 @@ app.use("/settings", settingsRouter);
 app.use("/dashboard", dashboardRouter);
 app.use("/events", eventsRouter);
 app.use("/services", servicesRouter);
+app.use("/knowledge", knowledgeRouter);
+app.use("/ai-files", aiFilesRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -43,6 +43,7 @@ conversationsRouter.get("/", async (req, res) => {
     include: {
       client: { include: { tags: { include: { tag: true } } } },
       assignedUser: { select: { id: true, name: true } },
+      instance: { select: { id: true, label: true } },
       messages: { orderBy: { createdAt: "desc" }, take: 1 },
     },
     orderBy: { lastMessageAt: "desc" },
@@ -190,6 +191,7 @@ conversationsRouter.post("/:id/resolve-followups", async (req, res) => {
 const CONVERSATION_DETAIL_INCLUDE = {
   client: { include: { tags: { include: { tag: true } } } },
   assignedUser: { select: { id: true, name: true } },
+  instance: { select: { id: true, label: true } },
 } as const;
 
 function serializeConversation(conversation: any) {

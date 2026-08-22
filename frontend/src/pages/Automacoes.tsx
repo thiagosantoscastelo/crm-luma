@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Pencil, PlayCircle } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
-import { Automation, AutomationAction, AutomationCondition, AutomationTrigger, Client, FunnelStage, Tag, User } from "../types";
+import { Automation, AutomationAction, AutomationCondition, AutomationTrigger, Client, FollowUp, FunnelStage, Tag, User } from "../types";
 import { PageHeader, Button, Modal, Input, Select, Label, Switch, Textarea, LoadingState, EmptyState, Card } from "../components/ui";
 
 const TRIGGER_LABELS: Record<AutomationTrigger, string> = {
@@ -15,10 +15,16 @@ const TRIGGER_LABELS: Record<AutomationTrigger, string> = {
 const ACTION_LABELS: Record<AutomationAction["type"], string> = {
   send_message: "Enviar mensagem",
   apply_tag: "Aplicar etiqueta",
+  remove_tag: "Remover etiqueta",
   move_funnel_stage: "Mover etapa do funil",
   assign_user: "Atribuir a um atendente",
   trigger_ai: "Acionar a IA",
   notify_internal: "Notificar equipe interna",
+  pause_ai: "Pausar a IA nesta conversa",
+  resume_ai: "Retomar a IA nesta conversa",
+  pause_followups: "Pausar follow-ups deste cliente",
+  resume_followups: "Retomar follow-ups deste cliente",
+  start_followup: "Iniciar um follow-up",
 };
 
 function emptyAction(type: AutomationAction["type"]): AutomationAction {
@@ -26,6 +32,8 @@ function emptyAction(type: AutomationAction["type"]): AutomationAction {
     case "send_message":
       return { type, content: "" };
     case "apply_tag":
+      return { type, tagId: "" };
+    case "remove_tag":
       return { type, tagId: "" };
     case "move_funnel_stage":
       return { type, funnelStageId: "" };
@@ -35,6 +43,16 @@ function emptyAction(type: AutomationAction["type"]): AutomationAction {
       return { type };
     case "notify_internal":
       return { type, message: "" };
+    case "pause_ai":
+      return { type };
+    case "resume_ai":
+      return { type };
+    case "pause_followups":
+      return { type };
+    case "resume_followups":
+      return { type };
+    case "start_followup":
+      return { type, followUpId: "" };
   }
 }
 
@@ -51,6 +69,7 @@ export function Automacoes() {
   const { data: tags } = useQuery({ queryKey: ["tags"], queryFn: async () => (await api.get<Tag[]>("/tags")).data });
   const { data: stages } = useQuery({ queryKey: ["funnel-stages"], queryFn: async () => (await api.get<FunnelStage[]>("/funnel-stages")).data });
   const { data: users } = useQuery({ queryKey: ["users-list"], queryFn: async () => (await api.get<User[]>("/users")).data, retry: false });
+  const { data: followUps } = useQuery({ queryKey: ["followups"], queryFn: async () => (await api.get<FollowUp[]>("/followups")).data });
 
   const toggleMutation = useMutation({
     mutationFn: async (id: string) => api.patch(`/automations/${id}/toggle`),
@@ -125,6 +144,7 @@ export function Automacoes() {
           tags={tags ?? []}
           stages={stages ?? []}
           users={users ?? []}
+          followUps={followUps ?? []}
           onClose={() => setEditing(null)}
           onSave={(payload) => saveMutation.mutate(payload)}
           saving={saveMutation.isPending}
@@ -200,6 +220,7 @@ function AutomationForm({
   tags,
   stages,
   users,
+  followUps,
   onClose,
   onSave,
   saving,
@@ -208,6 +229,7 @@ function AutomationForm({
   tags: Tag[];
   stages: FunnelStage[];
   users: User[];
+  followUps: FollowUp[];
   onClose: () => void;
   onSave: (payload: Partial<Automation> & { id?: string }) => void;
   saving: boolean;
@@ -323,7 +345,7 @@ function AutomationForm({
                     placeholder="Mensagem a enviar"
                   />
                 )}
-                {action.type === "apply_tag" && (
+                {(action.type === "apply_tag" || action.type === "remove_tag") && (
                   <Select value={action.tagId} onChange={(e) => updateAction(i, { ...action, tagId: e.target.value })}>
                     <option value="">Selecione a etiqueta</option>
                     {tags.map((t) => (
@@ -360,7 +382,27 @@ function AutomationForm({
                     placeholder="Mensagem interna (log)"
                   />
                 )}
-                {action.type === "trigger_ai" && <p className="text-xs text-ink-500">A IA configurada irá gerar e enviar a resposta.</p>}
+                {action.type === "trigger_ai" && (
+                  <p className="text-xs text-ink-500">A IA vinculada ao número desta conversa (ou a IA padrão) irá gerar e enviar a resposta.</p>
+                )}
+                {action.type === "start_followup" && (
+                  <Select value={action.followUpId} onChange={(e) => updateAction(i, { ...action, followUpId: e.target.value })}>
+                    <option value="">Selecione o follow-up</option>
+                    {followUps.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+                {action.type === "pause_ai" && <p className="text-xs text-ink-500">Desliga a IA só na conversa deste evento (não apaga nada).</p>}
+                {action.type === "resume_ai" && <p className="text-xs text-ink-500">Liga a IA de novo na conversa deste evento.</p>}
+                {action.type === "pause_followups" && (
+                  <p className="text-xs text-ink-500">Pausa todos os follow-ups em andamento para o cliente deste evento.</p>
+                )}
+                {action.type === "resume_followups" && (
+                  <p className="text-xs text-ink-500">Retoma todos os follow-ups pausados para o cliente deste evento.</p>
+                )}
               </div>
             ))}
           </div>

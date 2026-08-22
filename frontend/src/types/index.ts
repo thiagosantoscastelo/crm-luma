@@ -81,6 +81,8 @@ export interface Conversation {
   lastMessageAt: string | null;
   unreadCount: number;
   aiEnabled: boolean;
+  instanceId: string | null;
+  instance?: { id: string; label: string } | null;
   createdAt: string;
   lastMessagePreview: {
     content: string;
@@ -116,10 +118,16 @@ export interface AutomationCondition {
 export type AutomationAction =
   | { type: "send_message"; content: string }
   | { type: "apply_tag"; tagId: string }
+  | { type: "remove_tag"; tagId: string }
   | { type: "move_funnel_stage"; funnelStageId: string }
   | { type: "assign_user"; userId: string }
   | { type: "trigger_ai" }
-  | { type: "notify_internal"; message: string };
+  | { type: "notify_internal"; message: string }
+  | { type: "pause_ai" }
+  | { type: "resume_ai" }
+  | { type: "pause_followups" }
+  | { type: "resume_followups" }
+  | { type: "start_followup"; followUpId: string };
 
 export interface Automation {
   id: string;
@@ -184,6 +192,7 @@ export interface BillingReminder {
 
 export interface AISettings {
   id: string;
+  name: string;
   provider: "OPENAI" | "ANTHROPIC" | "CUSTOM";
   model: string;
   baseUrl: string | null;
@@ -191,7 +200,38 @@ export interface AISettings {
   temperature: string;
   maxTokens: number;
   active: boolean;
+  whatsAppInstanceId: string | null;
+  whatsAppInstance?: { id: string; label: string } | null;
   apiKeyMasked: string;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileUrl: string;
+  sizeBytes: number;
+  description: string | null;
+  status: "PROCESSING" | "READY" | "FAILED";
+  errorMessage: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { chunks: number };
+  aiLinks?: { aiSettingsId: string }[];
+}
+
+export interface AISendableFile {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileUrl: string;
+  sizeBytes: number;
+  description: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  aiLinks?: { aiSettingsId: string }[];
 }
 
 export interface WhatsAppInstance {

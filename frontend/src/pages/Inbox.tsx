@@ -24,6 +24,8 @@ import {
   Kanban,
   User as UserIcon,
   ChevronDown,
+  PauseCircle,
+  PlayCircle,
 } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
 import { ClientService, Conversation, ConversationStatus, FunnelStage, Message, Service, User } from "../types";
@@ -422,6 +424,18 @@ export function Inbox() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations"] }),
   });
 
+  const { data: followUpStatus } = useQuery({
+    queryKey: ["followup-status", selected?.clientId],
+    queryFn: async () => (await api.get<{ running: number; paused: number }>(`/followups/by-client/${selected?.clientId}/status`)).data,
+    enabled: Boolean(selected?.clientId),
+  });
+
+  const followUpToggleMutation = useMutation({
+    mutationFn: async (pause: boolean) =>
+      api.patch(`/followups/by-client/${selected?.clientId}/${pause ? "pause" : "resume"}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["followup-status", selected?.clientId] }),
+  });
+
   const sendMediaMutation = useMutation({
     mutationFn: async ({ file, caption }: { file: File; caption: string }) => {
       const formData = new FormData();
@@ -685,7 +699,10 @@ export function Inbox() {
                   <Avatar name={selected.client?.name ?? selected.whatsappNumber} size={38} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink-950">{selected.client?.name ?? selected.whatsappNumber}</p>
-                    <p className="text-xs text-ink-500">{selected.whatsappNumber}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs text-ink-500">{selected.whatsappNumber}</p>
+                      {selected.instance && <Badge>{selected.instance.label}</Badge>}
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-shrink-0 items-center gap-1 overflow-x-auto">
@@ -701,6 +718,25 @@ export function Inbox() {
                     <Bot size={14} />
                     IA {selected.aiEnabled ? "ativa" : "inativa"}
                   </button>
+                  {followUpStatus && (followUpStatus.running > 0 || followUpStatus.paused > 0) && (
+                    <button
+                      onClick={() => followUpToggleMutation.mutate(followUpStatus.running > 0)}
+                      disabled={followUpToggleMutation.isPending}
+                      title={
+                        followUpStatus.running > 0
+                          ? "Pausar os follow-ups em andamento para este lead"
+                          : "Retomar os follow-ups pausados para este lead"
+                      }
+                      className={`flex flex-shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                        followUpStatus.running > 0
+                          ? "border-ink-200 text-ink-500 hover:bg-ink-50"
+                          : "border-gold-500 bg-gold-200/40 text-gold-700 hover:bg-gold-200"
+                      }`}
+                    >
+                      {followUpStatus.running > 0 ? <PauseCircle size={14} /> : <PlayCircle size={14} />}
+                      FUP {followUpStatus.running > 0 ? "ativo" : "pausado"}
+                    </button>
+                  )}
                   <div className="mx-1 h-6 w-px flex-shrink-0 bg-ink-100" />
                   <button
                     onClick={() => setScheduleOpen(true)}

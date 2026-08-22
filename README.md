@@ -67,13 +67,15 @@ Usuário administrador padrão criado pelo seed: `admin@lumabeneficios.com.br` /
 
 ## Webhook da Evolution API
 
-Configure na Evolution API o webhook apontando para:
+O endpoint é único para todas as instâncias:
 
 ```
 POST {APP_BASE_URL}/webhooks/evolution
 ```
 
-O endpoint processa eventos de mensagem recebida (`messages.upsert`), atualização de status de entrega (`messages.update`) e atualização de conexão (`connection.update`), disparando automaticamente o motor de automações e cancelando follow-ups pendentes quando o cliente responde.
+Ele processa eventos de mensagem recebida (`messages.upsert`), atualização de status de entrega (`messages.update`) e atualização de conexão (`connection.update`), disparando automaticamente o motor de automações e cancelando follow-ups pendentes quando o cliente responde. A instância é identificada pelo campo `instance` do payload da Evolution API.
+
+**Configuração automática por instância**: ao cadastrar uma instância em Configurações → WhatsApp → "Instâncias por módulo", o backend chama a Evolution API (`POST /webhook/set/:instance`) para apontar o webhook dela pra essa URL automaticamente — sem isso, mensagens dessa instância nunca chegam ao sistema. Se isso falhar (ou a instância reconectar e "esquecer" a configuração), use o botão "Configurar webhook" no card da instância (ou, para a instância padrão via `.env`, o mesmo botão na aba WhatsApp) para reconfigurar manualmente.
 
 ## Deploy (Docker Compose na VPS)
 

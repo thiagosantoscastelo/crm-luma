@@ -1,9 +1,32 @@
+import fs from "node:fs";
+import path from "node:path";
 import { prisma } from "../config/prisma";
 import { logger } from "../config/logger";
-import { sendTextMessage, SendTextResult } from "./evolution";
-import { resolveInstanceByPurpose } from "./whatsappInstances";
-import { generateAIReply } from "./aiProvider";
+import { sendTextMessage, sendMediaMessage, mediaTypeFromMimetype, SendTextResult } from "./evolution";
+import { resolveInstanceById } from "./whatsappInstances";
+import { generateAIReply, resolveActiveAISettings, ChatMessage, ContentPart, KnowledgeCandidate, SendableFileCandidate } from "./aiProvider";
+import { searchRelevantChunks } from "./knowledgeBase";
+import { UPLOADS_DIR } from "./mediaStorage";
 import { publishEvent } from "./eventBus";
+
+const IMAGE_MIME_BY_EXT: Record<string, string> = { png: "image/png", webp: "image/webp", gif: "image/gif", jpg: "image/jpeg", jpeg: "image/jpeg" };
+
+function buildMessageContent(m: { type: string; content: string; mediaUrl: string | null }): string | ContentPart[] {
+  if (m.type === "IMAGE" && m.mediaUrl) {
+    try {
+      const filePath = path.join(UPLOADS_DIR, path.basename(m.mediaUrl));
+      const buffer = fs.readFileSync(filePath);
+      const ext = path.extname(filePath).slice(1).toLowerCase();
+      const parts: ContentPart[] = [{ type: "image", base64: buffer.toString("base64"), mimeType: IMAGE_MIME_BY_EXT[ext] ?? "image/jpeg" }];
+      if (m.content) parts.push({ type: "text", text: m.content });
+      return parts;
+    } catch (err) {
+      logger.warn({ err, mediaUrl: m.mediaUrl }, "Falha ao ler imagem para enviar a IA — usando so o texto");
+      return m.content || "[imagem]";
+    }
+  }
+  return m.content;
+}
 
 export type AutomationTrigger =
   | "new_conversation"
@@ -49,8 +72,40 @@ interface ActionNotifyInternal {
   type: "notify_internal";
   message: string;
 }
+interface ActionRemoveTag {
+  type: "remove_tag";
+  tagId: string;
+}
+interface ActionPauseAI {
+  type: "pause_ai";
+}
+interface ActionResumeAI {
+  type: "resume_ai";
+}
+interface ActionPauseFollowups {
+  type: "pause_followups";
+}
+interface ActionResumeFollowups {
+  type: "resume_followups";
+}
+interface ActionStartFollowup {
+  type: "start_followup";
+  followUpId: string;
+}
 
-type Action = ActionSendMessage | ActionApplyTag | ActionMoveFunnelStage | ActionAssignUser | ActionTriggerAI | ActionNotifyInternal;
+type Action =
+  | ActionSendMessage
+  | ActionApplyTag
+  | ActionMoveFunnelStage
+  | ActionAssignUser
+  | ActionTriggerAI
+  | ActionNotifyInternal
+  | ActionRemoveTag
+  | ActionPauseAI
+  | ActionResumeAI
+  | ActionPauseFollowups
+  | ActionResumeFollowups
+  | ActionStartFollowup;
 
 function getFieldValue(field: string, event: AutomationEvent, client: { name: string; phone: string; funnelStageId: string | null }): string {
   switch (field) {
@@ -93,7 +148,10 @@ async function executeAction(action: Action, event: AutomationEvent) {
     case "send_message": {
       const client = await prisma.client.findUnique({ where: { id: event.clientId } });
       if (!client) return;
-      const instance = await resolveInstanceByPurpose("ATENDIMENTO");
+      const conversationForInstance = event.conversationId
+        ? await prisma.conversation.findUnique({ where: { id: event.conversationId }, select: { instanceId: true } })
+        : null;
+      const instance = await resolveInstanceById(conversationForInstance?.instanceId ?? null);
       const result: SendTextResult = instance
         ? await sendTextMessage(instance, client.phone, action.content)
         : { success: false, errorMessage: "Evolution API nao configurada" };
@@ -123,6 +181,9 @@ async function executeAction(action: Action, event: AutomationEvent) {
         update: {},
       });
       break;
+    case "remove_tag":
+      await prisma.clientTag.deleteMany({ where: { clientId: event.clientId, tagId: action.tagId } });
+      break;
     case "move_funnel_stage":
       await prisma.client.update({ where: { id: event.clientId }, data: { funnelStageId: action.funnelStageId } });
       break;
@@ -132,33 +193,111 @@ async function executeAction(action: Action, event: AutomationEvent) {
         await prisma.conversation.update({ where: { id: event.conversationId }, data: { assignedUserId: action.userId } });
       }
       break;
+    case "pause_ai":
+      if (event.conversationId) await prisma.conversation.update({ where: { id: event.conversationId }, data: { aiEnabled: false } });
+      break;
+    case "resume_ai":
+      if (event.conversationId) await prisma.conversation.update({ where: { id: event.conversationId }, data: { aiEnabled: true } });
+      break;
+    case "pause_followups":
+      await prisma.followUpRun.updateMany({ where: { clientId: event.clientId, status: "RUNNING" }, data: { status: "PAUSED" } });
+      break;
+    case "resume_followups":
+      await prisma.followUpRun.updateMany({ where: { clientId: event.clientId, status: "PAUSED" }, data: { status: "RUNNING" } });
+      break;
+    case "start_followup": {
+      const followUp = await prisma.followUp.findUnique({ where: { id: action.followUpId } });
+      if (!followUp) return;
+      const existing = await prisma.followUpRun.findFirst({
+        where: { followUpId: action.followUpId, clientId: event.clientId, status: { in: ["RUNNING", "PAUSED"] } },
+      });
+      if (existing) return; // ja tem uma rodando/pausada pra esse cliente, nao duplica
+      await prisma.followUpRun.create({
+        data: {
+          followUpId: action.followUpId,
+          clientId: event.clientId,
+          conversationId: event.conversationId,
+          currentStep: 0,
+          status: "RUNNING",
+          nextRunAt: new Date(),
+        },
+      });
+      break;
+    }
     case "trigger_ai": {
       if (!event.conversationId) return;
       const conversation = await prisma.conversation.findUnique({ where: { id: event.conversationId } });
       if (!conversation?.aiEnabled) return;
+
+      const settings = await resolveActiveAISettings(conversation.instanceId);
+      if (!settings) {
+        logger.warn({ conversationId: event.conversationId, instanceId: conversation.instanceId }, "trigger_ai sem IA ativa para a instancia");
+        return;
+      }
+
+      // Busca por clientId (nao por conversationId) para o contexto sobreviver a reaberturas de conversa
+      // (ex: apos uma conversa RESOLVIDA, um follow-up ou nova mensagem cria uma Conversation nova).
       const history = await prisma.message.findMany({
-        where: { conversationId: event.conversationId },
+        where: { conversation: { clientId: event.clientId } },
         orderBy: { createdAt: "asc" },
-        take: 20,
+        take: 60,
       });
-      const chatHistory = history.map((m) => ({
+      const chatHistory: ChatMessage[] = history.map((m) => ({
         role: (m.direction === "INBOUND" ? "user" : "assistant") as "user" | "assistant",
-        content: m.content,
+        content: buildMessageContent(m),
       }));
-      const reply = await generateAIReply(chatHistory);
+
+      const lastInbound = [...history].reverse().find((m) => m.direction === "INBOUND");
+      const matches = lastInbound?.content ? await searchRelevantChunks(lastInbound.content, 5, settings.id) : [];
+      const knowledgeContext: KnowledgeCandidate[] = Array.from(
+        new Map(matches.map((m) => [m.documentId, { id: m.documentId, fileName: m.fileName, content: m.content }])).values()
+      );
+
+      // Catalogo de arquivos enviaveis: separado da base de conhecimento, sem busca semantica
+      // (costuma ser pequeno o suficiente pra IA escolher direto pelo nome/descricao). Escopado pela
+      // mesma regra da base de conhecimento: sem vinculo = disponivel pra todas as IAs.
+      const sendableFilesList = await prisma.aISendableFile.findMany({
+        where: { active: true, OR: [{ aiLinks: { none: {} } }, { aiLinks: { some: { aiSettingsId: settings.id } } }] },
+      });
+      const sendableFiles: SendableFileCandidate[] = sendableFilesList.map((f) => ({
+        id: f.id,
+        fileName: f.fileName,
+        description: f.description,
+      }));
+
+      const reply = await generateAIReply(settings, chatHistory, knowledgeContext, sendableFiles);
       if (!reply) return;
       const client = await prisma.client.findUnique({ where: { id: event.clientId } });
       if (!client) return;
-      const instance = await resolveInstanceByPurpose("ATENDIMENTO");
-      const result: SendTextResult = instance
-        ? await sendTextMessage(instance, client.phone, reply)
-        : { success: false, errorMessage: "Evolution API nao configurada" };
+      const instance = await resolveInstanceById(conversation.instanceId);
+
+      const attachedDoc = reply.attachDocumentId
+        ? await prisma.aISendableFile.findUnique({ where: { id: reply.attachDocumentId } })
+        : null;
+
+      let result: SendTextResult;
+      let messageType: "TEXT" | "IMAGE" | "AUDIO" | "DOCUMENT" | "VIDEO" = "TEXT";
+      let mediaUrl: string | undefined;
+
+      if (attachedDoc && instance) {
+        const buffer = fs.readFileSync(path.join(UPLOADS_DIR, path.basename(attachedDoc.fileUrl)));
+        const mediatype = mediaTypeFromMimetype(attachedDoc.mimeType);
+        result = await sendMediaMessage(instance, client.phone, buffer.toString("base64"), mediatype, attachedDoc.fileName, reply.text);
+        messageType = mediatype === "image" ? "IMAGE" : mediatype === "audio" ? "AUDIO" : mediatype === "video" ? "VIDEO" : "DOCUMENT";
+        mediaUrl = attachedDoc.fileUrl;
+      } else {
+        result = instance
+          ? await sendTextMessage(instance, client.phone, reply.text)
+          : { success: false, errorMessage: "Evolution API nao configurada" };
+      }
+
       const aiMessage = await prisma.message.create({
         data: {
           conversationId: event.conversationId,
           direction: "OUTBOUND",
-          type: "TEXT",
-          content: reply,
+          type: messageType,
+          content: reply.text,
+          mediaUrl,
           status: result.success ? "SENT" : "FAILED",
           sender: "AI",
           evolutionMessageId: result.evolutionMessageId,

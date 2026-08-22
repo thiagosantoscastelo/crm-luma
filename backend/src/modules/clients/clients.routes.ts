@@ -189,6 +189,7 @@ clientsRouter.post("/import", upload.single("file"), async (req, res) => {
           create: { clientId: client.id, tagId: tag.id },
           update: {},
         });
+        await runAutomationsForEvent({ trigger: "tag_applied", clientId: client.id, tagId: tag.id });
       }
     } catch (err: any) {
       errors.push(`Linha ${i + 2}: ${err.message ?? "erro desconhecido"}`);
@@ -216,6 +217,9 @@ clientsRouter.post("/bulk-tag", async (req, res) => {
       data: ids.map((clientId) => ({ clientId, tagId })),
       skipDuplicates: true,
     });
+    for (const clientId of ids) {
+      await runAutomationsForEvent({ trigger: "tag_applied", clientId, tagId });
+    }
   } else {
     await prisma.clientTag.deleteMany({ where: { clientId: { in: ids }, tagId } });
   }

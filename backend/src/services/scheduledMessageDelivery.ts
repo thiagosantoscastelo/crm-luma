@@ -23,7 +23,7 @@ export async function deliverScheduledMessageToRecipient(
     },
   });
 
-  const conversation = await findOrCreateOpenConversation(client.id, client.phone);
+  const conversation = await findOrCreateOpenConversation(client.id, client.phone, instance?.instanceId);
   const message = await prisma.message.create({
     data: {
       conversationId: conversation.id,

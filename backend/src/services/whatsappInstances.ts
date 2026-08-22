@@ -34,6 +34,23 @@ export async function resolveInstanceByPurpose(purpose: WhatsAppInstancePurpose)
   };
 }
 
+// Usado pra responder pela MESMA instancia em que o lead esta conversando (Conversation.instanceId),
+// em vez de sempre usar a instancia de proposito ATENDIMENTO - importante com varias instancias ativas.
+// Sem instancia rastreada (conversas antigas, iniciadas manualmente), cai no proposito ATENDIMENTO.
+export async function resolveInstanceById(id: string | null): Promise<InstanceCredentials | null> {
+  if (!id) return resolveInstanceByPurpose("ATENDIMENTO");
+
+  const instance = await prisma.whatsAppInstance.findUnique({ where: { id } });
+  if (!instance) return resolveInstanceByPurpose("ATENDIMENTO");
+
+  return {
+    instanceId: instance.id,
+    instanceName: instance.instanceName,
+    apiUrl: instance.apiUrl || env.evolutionApiUrl,
+    apiKey: instance.apiKey || env.evolutionApiKey,
+  };
+}
+
 export async function resolveInstanceByName(instanceName: string): Promise<InstanceCredentials | null> {
   const instance = await prisma.whatsAppInstance.findUnique({ where: { instanceName } });
   if (instance) {

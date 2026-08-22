@@ -99,6 +99,32 @@ followUpsRouter.patch("/runs/:runId/resume", async (req, res) => {
   res.json(updated);
 });
 
+followUpsRouter.get("/by-client/:clientId/status", async (req, res) => {
+  const [running, paused] = await Promise.all([
+    prisma.followUpRun.count({ where: { clientId: req.params.clientId, status: "RUNNING" } }),
+    prisma.followUpRun.count({ where: { clientId: req.params.clientId, status: "PAUSED" } }),
+  ]);
+  res.json({ running, paused });
+});
+
+followUpsRouter.patch("/by-client/:clientId/pause", async (req, res) => {
+  const { count } = await prisma.followUpRun.updateMany({
+    where: { clientId: req.params.clientId, status: "RUNNING" },
+    data: { status: "PAUSED" },
+  });
+  await logAudit(req.user!.sub, "pause", "FollowUpRun", req.params.clientId, { clientId: req.params.clientId, count });
+  res.json({ paused: count });
+});
+
+followUpsRouter.patch("/by-client/:clientId/resume", async (req, res) => {
+  const { count } = await prisma.followUpRun.updateMany({
+    where: { clientId: req.params.clientId, status: "PAUSED" },
+    data: { status: "RUNNING" },
+  });
+  await logAudit(req.user!.sub, "resume", "FollowUpRun", req.params.clientId, { clientId: req.params.clientId, count });
+  res.json({ resumed: count });
+});
+
 followUpsRouter.delete("/:id", async (req, res) => {
   await prisma.followUp.delete({ where: { id: req.params.id } });
   await logAudit(req.user!.sub, "delete", "FollowUp", req.params.id);

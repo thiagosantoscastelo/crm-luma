@@ -173,6 +173,8 @@ model Conversation {
   lastMessageAt  DateTime?          @map("last_message_at")
   unreadCount    Int                @default(0) @map("unread_count")
   aiEnabled      Boolean            @default(true) @map("ai_enabled")
+  instanceId     String?            @map("instance_id") // instancia WhatsApp de onde este lead veio/e atendido
+  instance       WhatsAppInstance?  @relation(fields: [instanceId], references: [id], onDelete: SetNull)
   createdAt      DateTime           @default(now()) @map("created_at")
   updatedAt      DateTime           @updatedAt @map("updated_at")
 
@@ -182,6 +184,7 @@ model Conversation {
   @@index([clientId])
   @@index([assignedUserId])
   @@index([status])
+  @@index([instanceId])
   @@map("conversations")
 }
 
@@ -258,7 +261,9 @@ model WhatsAppInstance {
   createdAt    DateTime                @default(now()) @map("created_at")
   updatedAt    DateTime                @updatedAt @map("updated_at")
 
-  messages Message[]
+  messages      Message[]
+  conversations Conversation[]
+  aiSettings    AISettings[]
 
   @@map("whatsapp_instances")
 }
@@ -432,20 +437,117 @@ model BillingReminderLog {
 // ============================================================
 
 model AISettings {
-  id                  String   @id @default(cuid())
-  provider            String   // OPENAI | ANTHROPIC | CUSTOM
+  id                   String   @id @default(cuid())
+  name                 String   @default("IA")
+  provider             String   // OPENAI | ANTHROPIC | CUSTOM
   apiKeyEncrypted      String   @map("api_key_encrypted")
-  model               String
-  baseUrl             String?  @map("base_url")
-  systemPrompt        String   @db.Text @map("system_prompt")
-  temperature         Decimal  @default(0.7) @db.Decimal(3, 2)
-  maxTokens           Int      @default(1024) @map("max_tokens")
-  allowedAutomationIds Json    @default("[]") @map("allowed_automation_ids")
-  active              Boolean  @default(true)
-  createdAt           DateTime @default(now()) @map("created_at")
-  updatedAt           DateTime @updatedAt @map("updated_at")
+  model                String
+  baseUrl              String?  @map("base_url")
+  systemPrompt         String   @db.Text @map("system_prompt")
+  temperature          Decimal  @default(0.7) @db.Decimal(3, 2)
+  maxTokens            Int      @default(1024) @map("max_tokens")
+  allowedAutomationIds Json     @default("[]") @map("allowed_automation_ids")
+  active               Boolean  @default(true)
+  whatsAppInstanceId   String?  @map("whatsapp_instance_id") // null = IA padrao (usada quando a instancia da conversa nao tem IA propria)
+  whatsAppInstance     WhatsAppInstance? @relation(fields: [whatsAppInstanceId], references: [id], onDelete: SetNull)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
+  knowledgeDocumentLinks KnowledgeDocumentAI[]
+  sendableFileLinks      AISendableFileAI[]
+
+  @@index([whatsAppInstanceId])
   @@map("ai_settings")
+}
+
+// Chave da OpenAI usada apenas para Embeddings (base de conhecimento) e Whisper (transcricao de audio),
+// independente do provider de chat ativo em AISettings. Singleton (uma linha so).
+model AIAuxKeys {
+  id                    String   @id @default(cuid())
+  openaiApiKeyEncrypted String?  @map("openai_api_key_encrypted")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_aux_keys")
+}
+
+enum KnowledgeDocumentStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+model KnowledgeDocument {
+  id           String                  @id @default(cuid())
+  fileName     String                  @map("file_name")
+  mimeType     String                  @map("mime_type")
+  fileUrl      String                  @map("file_url")
+  sizeBytes    Int                     @map("size_bytes")
+  description  String?                 @db.Text
+  status       KnowledgeDocumentStatus @default(PROCESSING)
+  errorMessage String?                 @map("error_message")
+  active       Boolean                 @default(true)
+  createdAt    DateTime                @default(now()) @map("created_at")
+  updatedAt    DateTime                @updatedAt @map("updated_at")
+
+  chunks   KnowledgeChunk[]
+  aiLinks  KnowledgeDocumentAI[]
+
+  @@map("knowledge_documents")
+}
+
+// Sem nenhum vinculo aqui = documento disponivel para TODAS as IAs (opt-out, nao opt-in) —
+// preserva o comportamento de documentos ja cadastrados antes desta tabela existir.
+model KnowledgeDocumentAI {
+  knowledgeDocumentId String            @map("knowledge_document_id")
+  aiSettingsId         String            @map("ai_settings_id")
+  knowledgeDocument    KnowledgeDocument @relation(fields: [knowledgeDocumentId], references: [id], onDelete: Cascade)
+  aiSettings           AISettings        @relation(fields: [aiSettingsId], references: [id], onDelete: Cascade)
+
+  @@id([knowledgeDocumentId, aiSettingsId])
+  @@map("knowledge_document_ai")
+}
+
+model KnowledgeChunk {
+  id         String            @id @default(cuid())
+  documentId String            @map("document_id")
+  document   KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  content    String            @db.Text
+  embedding  Json
+  chunkIndex Int               @map("chunk_index")
+  createdAt  DateTime          @default(now()) @map("created_at")
+
+  @@index([documentId])
+  @@map("knowledge_chunks")
+}
+
+// Catalogo separado da base de conhecimento: arquivos que a IA pode escolher enviar ao
+// cliente (ex: tabela de precos, folder, formulario). Nao passa por chunking/embeddings —
+// a IA decide o que enviar direto pelo nome/descricao (catalogo tende a ser pequeno).
+model AISendableFile {
+  id          String   @id @default(cuid())
+  fileName    String   @map("file_name")
+  mimeType    String   @map("mime_type")
+  fileUrl     String   @map("file_url")
+  sizeBytes   Int      @map("size_bytes")
+  description String   @db.Text
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  aiLinks AISendableFileAI[]
+
+  @@map("ai_sendable_files")
+}
+
+// Mesma regra: sem vinculo = arquivo disponivel para enviar por TODAS as IAs.
+model AISendableFileAI {
+  aiSendableFileId String         @map("ai_sendable_file_id")
+  aiSettingsId      String         @map("ai_settings_id")
+  aiSendableFile    AISendableFile @relation(fields: [aiSendableFileId], references: [id], onDelete: Cascade)
+  aiSettings        AISettings     @relation(fields: [aiSettingsId], references: [id], onDelete: Cascade)
+
+  @@id([aiSendableFileId, aiSettingsId])
+  @@map("ai_sendable_file_ai")
 }
 
 // ============================================================

@@ -5,6 +5,7 @@ import { runAutomationsForEvent, cancelPendingFollowUpsForClient } from "../../s
 import { getBase64FromMediaMessage } from "../../services/evolution";
 import { resolveInstanceByName, InstanceCredentials } from "../../services/whatsappInstances";
 import { saveBase64ToUploads } from "../../services/mediaStorage";
+import { transcribeAudio } from "../../services/transcription";
 import { publishEvent } from "../../services/eventBus";
 import { MessageType } from "@prisma/client";
 
@@ -59,7 +60,7 @@ function extractPhone(remoteJid: string | undefined): string | null {
 async function resolveInboundMedia(
   instance: InstanceCredentials | null,
   data: EvolutionMessageData
-): Promise<{ type: MessageType; mediaUrl: string | null } | null> {
+): Promise<{ type: MessageType; mediaUrl: string | null; transcript?: string } | null> {
   const mediaType = detectMediaType(data);
   if (!mediaType || !data.key?.id || !data.key?.remoteJid || !instance) return mediaType ? { type: mediaType, mediaUrl: null } : null;
 
@@ -71,7 +72,13 @@ async function resolveInboundMedia(
 
   const fileName = data.message?.documentMessage?.fileName;
   const saved = saveBase64ToUploads(media.base64, media.mimetype, fileName);
-  return { type: mediaType, mediaUrl: saved.relativeUrl };
+
+  let transcript: string | undefined;
+  if (mediaType === "AUDIO") {
+    transcript = (await transcribeAudio(Buffer.from(media.base64, "base64"), media.mimetype, saved.fileName)) ?? undefined;
+  }
+
+  return { type: mediaType, mediaUrl: saved.relativeUrl, transcript };
 }
 
 async function handleInboundMessage(instanceName: string | undefined, data: EvolutionMessageData) {
@@ -97,7 +104,7 @@ async function handleInboundMessage(instanceName: string | undefined, data: Evol
   const isNewConversation = !conversation;
   if (!conversation) {
     conversation = await prisma.conversation.create({
-      data: { clientId: client.id, whatsappNumber: phone, status: "ABERTA" },
+      data: { clientId: client.id, whatsappNumber: phone, status: "ABERTA", instanceId: instance?.instanceId ?? undefined },
     });
   }
 
@@ -106,7 +113,7 @@ async function handleInboundMessage(instanceName: string | undefined, data: Evol
       conversationId: conversation.id,
       direction: "INBOUND",
       type: media?.type ?? "TEXT",
-      content: text,
+      content: text || media?.transcript || "",
       mediaUrl: media?.mediaUrl,
       status: "DELIVERED",
       sender: "HUMAN",

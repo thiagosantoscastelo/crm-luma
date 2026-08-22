@@ -3,28 +3,132 @@ import { prisma } from "../config/prisma";
 import { decryptSecret } from "./crypto";
 import { logger } from "../config/logger";
 
+export type ContentPart = { type: "text"; text: string } | { type: "image"; base64: string; mimeType: string };
+
 export interface ChatMessage {
   role: "user" | "assistant";
+  content: string | ContentPart[];
+}
+
+// Contexto textual (RAG) usado só pra IA responder com precisão — NUNCA vira anexo.
+export interface KnowledgeCandidate {
+  id: string;
+  fileName: string;
   content: string;
 }
 
-export async function generateAIReply(conversationHistory: ChatMessage[]): Promise<string | null> {
-  const settings = await prisma.aISettings.findFirst({ where: { active: true }, orderBy: { updatedAt: "desc" } });
+// Catalogo de arquivos que a IA pode escolher enviar ao cliente — separado da base de
+// conhecimento. Sem chunking/embeddings: a IA decide direto pelo nome/descricao.
+export interface SendableFileCandidate {
+  id: string;
+  fileName: string;
+  description: string;
+}
+
+export interface AIReplyResult {
+  text: string;
+  attachDocumentId?: string;
+}
+
+type AISettingsRow = {
+  id: string;
+  provider: string;
+  apiKeyEncrypted: string;
+  model: string;
+  baseUrl: string | null;
+  systemPrompt: string;
+  temperature: unknown;
+  maxTokens: number;
+  whatsAppInstanceId?: string | null;
+};
+
+const TOOL_NAME = "responder_cliente";
+
+// IA especifica da instancia da conversa tem prioridade; sem uma, cai na IA padrao (sem numero vinculado).
+export async function resolveActiveAISettings(instanceId: string | null): Promise<AISettingsRow | null> {
+  if (instanceId) {
+    const specific = await prisma.aISettings.findFirst({ where: { active: true, whatsAppInstanceId: instanceId } });
+    if (specific) return specific;
+  }
+  return prisma.aISettings.findFirst({ where: { active: true, whatsAppInstanceId: null }, orderBy: { updatedAt: "desc" } });
+}
+
+function buildKnowledgeContext(candidates: KnowledgeCandidate[]): string {
+  if (candidates.length === 0) return "";
+  const items = candidates.map((c) => `[id: ${c.id}] ${c.fileName}\n${c.content}`).join("\n\n---\n\n");
+  return `\n\nContexto da base de conhecimento (use para responder com precisão — isto é só referência, nunca é um arquivo pra anexar):\n${items}`;
+}
+
+function buildSendableFilesContext(files: SendableFileCandidate[]): string {
+  if (files.length === 0) return "";
+  const items = files.map((f) => `[id: ${f.id}] ${f.fileName} — ${f.description}`).join("\n");
+  return `\n\nArquivos disponíveis para enviar ao cliente (preencha "anexar_documento_id" só se um destes fizer sentido para a resposta):\n${items}`;
+}
+
+function buildResponderTool(files: SendableFileCandidate[]) {
+  const properties: Record<string, unknown> = {
+    mensagem: { type: "string", description: "Texto da resposta ao cliente." },
+  };
+  if (files.length > 0) {
+    properties.anexar_documento_id = {
+      type: "string",
+      enum: files.map((f) => f.id),
+      description:
+        "Opcional. Preencha só se um dos arquivos disponíveis para envio (ver lista no contexto) realmente ajudar a resposta ao cliente. Omita caso contrário.",
+    };
+  }
+  return {
+    name: TOOL_NAME,
+    description: "Use esta função sempre para formular sua resposta ao cliente.",
+    parameters: { type: "object", properties, required: ["mensagem"] },
+  };
+}
+
+function parseToolArguments(raw: unknown): AIReplyResult | null {
+  const args = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!args?.mensagem) return null;
+  return { text: String(args.mensagem).trim(), attachDocumentId: args.anexar_documento_id || undefined };
+}
+
+function toOpenAIContent(content: string | ContentPart[]) {
+  if (typeof content === "string") return content;
+  return content.map((part) =>
+    part.type === "text" ? { type: "text", text: part.text } : { type: "image_url", image_url: { url: `data:${part.mimeType};base64,${part.base64}` } }
+  );
+}
+
+function toAnthropicContent(content: string | ContentPart[]) {
+  if (typeof content === "string") return content;
+  return content.map((part) =>
+    part.type === "text"
+      ? { type: "text", text: part.text }
+      : { type: "image", source: { type: "base64", media_type: part.mimeType, data: part.base64 } }
+  );
+}
+
+export async function generateAIReply(
+  settings: AISettingsRow | null,
+  conversationHistory: ChatMessage[],
+  knowledgeCandidates: KnowledgeCandidate[] = [],
+  sendableFiles: SendableFileCandidate[] = []
+): Promise<AIReplyResult | null> {
   if (!settings) {
-    logger.warn("Nenhuma configuracao de IA ativa encontrada");
+    logger.warn("Nenhuma configuracao de IA ativa encontrada para esta instancia");
     return null;
   }
 
   const apiKey = decryptSecret(settings.apiKeyEncrypted);
+  const systemPrompt = settings.systemPrompt + buildKnowledgeContext(knowledgeCandidates) + buildSendableFilesContext(sendableFiles);
+  const tool = buildResponderTool(sendableFiles);
 
   try {
     if (settings.provider === "OPENAI") {
-      return await callOpenAI(settings, apiKey, conversationHistory);
+      return await callOpenAI(settings, apiKey, conversationHistory, systemPrompt, tool);
     }
     if (settings.provider === "ANTHROPIC") {
-      return await callAnthropic(settings, apiKey, conversationHistory);
+      return await callAnthropic(settings, apiKey, conversationHistory, systemPrompt, tool);
     }
-    return await callOpenAICompatible(settings, apiKey, conversationHistory);
+    return await callOpenAICompatible(settings, apiKey, conversationHistory, systemPrompt, tool);
   } catch (err) {
     const detail = axios.isAxiosError(err) ? JSON.stringify(err.response?.data) : String(err);
     logger.error({ detail }, "Falha ao gerar resposta de IA");
@@ -32,44 +136,82 @@ export async function generateAIReply(conversationHistory: ChatMessage[]): Promi
   }
 }
 
-async function callOpenAI(settings: { model: string; systemPrompt: string; temperature: any; maxTokens: number }, apiKey: string, history: ChatMessage[]) {
+async function callOpenAI(
+  settings: { model: string; temperature: any; maxTokens: number },
+  apiKey: string,
+  history: ChatMessage[],
+  systemPrompt: string,
+  tool: ReturnType<typeof buildResponderTool>
+): Promise<AIReplyResult | null> {
   const response = await axios.post(
     "https://api.openai.com/v1/chat/completions",
     {
       model: settings.model,
       temperature: Number(settings.temperature),
       max_tokens: settings.maxTokens,
-      messages: [{ role: "system", content: settings.systemPrompt }, ...history],
+      messages: [{ role: "system", content: systemPrompt }, ...history.map((m) => ({ role: m.role, content: toOpenAIContent(m.content) }))],
+      tools: [{ type: "function", function: tool }],
+      tool_choice: { type: "function", function: { name: tool.name } },
     },
     { headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, timeout: 30000 }
   );
-  return response.data?.choices?.[0]?.message?.content?.trim() ?? null;
+
+  const message = response.data?.choices?.[0]?.message;
+  const toolCall = message?.tool_calls?.[0];
+  if (toolCall?.function?.arguments) {
+    const parsed = parseToolArguments(toolCall.function.arguments);
+    if (parsed) return parsed;
+  }
+  // Fallback: modelo respondeu em texto puro apesar do tool_choice forcado.
+  const text = message?.content?.trim();
+  return text ? { text } : null;
 }
 
-async function callAnthropic(settings: { model: string; systemPrompt: string; temperature: any; maxTokens: number }, apiKey: string, history: ChatMessage[]) {
+async function callAnthropic(
+  settings: { model: string; temperature: any; maxTokens: number },
+  apiKey: string,
+  history: ChatMessage[],
+  systemPrompt: string,
+  tool: ReturnType<typeof buildResponderTool>
+): Promise<AIReplyResult | null> {
   const response = await axios.post(
     "https://api.anthropic.com/v1/messages",
     {
       model: settings.model,
-      system: settings.systemPrompt,
+      system: systemPrompt,
       max_tokens: settings.maxTokens,
       temperature: Number(settings.temperature),
-      messages: history,
+      messages: history.map((m) => ({ role: m.role, content: toAnthropicContent(m.content) })),
+      tools: [{ name: tool.name, description: tool.description, input_schema: tool.parameters }],
+      tool_choice: { type: "tool", name: tool.name },
     },
     {
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
       timeout: 30000,
     }
   );
+
   const blocks = response.data?.content ?? [];
-  return blocks.map((b: { type: string; text?: string }) => b.text ?? "").join("").trim() || null;
+  const toolUse = blocks.find((b: { type: string }) => b.type === "tool_use");
+  if (toolUse?.input) {
+    const parsed = parseToolArguments(toolUse.input);
+    if (parsed) return parsed;
+  }
+  // Fallback: nenhum tool_use no retorno, usa os blocks de texto.
+  const text = blocks
+    .map((b: { type: string; text?: string }) => b.text ?? "")
+    .join("")
+    .trim();
+  return text ? { text } : null;
 }
 
 async function callOpenAICompatible(
-  settings: { model: string; systemPrompt: string; temperature: any; maxTokens: number; baseUrl: string | null },
+  settings: { model: string; temperature: any; maxTokens: number; baseUrl: string | null },
   apiKey: string,
-  history: ChatMessage[]
-) {
+  history: ChatMessage[],
+  systemPrompt: string,
+  tool: ReturnType<typeof buildResponderTool>
+): Promise<AIReplyResult | null> {
   if (!settings.baseUrl) {
     logger.warn("Provedor de IA customizado sem baseUrl configurada");
     return null;
@@ -80,9 +222,19 @@ async function callOpenAICompatible(
       model: settings.model,
       temperature: Number(settings.temperature),
       max_tokens: settings.maxTokens,
-      messages: [{ role: "system", content: settings.systemPrompt }, ...history],
+      messages: [{ role: "system", content: systemPrompt }, ...history.map((m) => ({ role: m.role, content: toOpenAIContent(m.content) }))],
+      tools: [{ type: "function", function: tool }],
+      tool_choice: { type: "function", function: { name: tool.name } },
     },
     { headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, timeout: 30000 }
   );
-  return response.data?.choices?.[0]?.message?.content?.trim() ?? null;
+
+  const message = response.data?.choices?.[0]?.message;
+  const toolCall = message?.tool_calls?.[0];
+  if (toolCall?.function?.arguments) {
+    const parsed = parseToolArguments(toolCall.function.arguments);
+    if (parsed) return parsed;
+  }
+  const text = message?.content?.trim();
+  return text ? { text } : null;
 }

@@ -151,10 +151,12 @@ const SECTIONS: Section[] = [
           <Steps
             items={[
               '"IA ativa/inativa": liga ou desliga a inteligência artificial só para aquela conversa específica. Use quando um atendente for assumir manualmente e não quiser que a IA responda automaticamente.',
+              '"FUP ativo/pausado": aparece quando o lead tem algum follow-up rodando ou pausado — clique para pausar ou retomar todos os follow-ups dele de uma vez, sem precisar ir até a tela de Follow-ups.',
               '"Agendar": programa uma mensagem para ser enviada a esse cliente em uma data e hora futura, sem sair da conversa.',
               '"Resolver": marca a conversa como concluída.',
               "Seletor de etapa do funil: muda a etapa do funil de vendas do cliente direto pela conversa.",
               "Seletor de atendente: atribui a conversa a um atendente da equipe.",
+              "Ao lado do telefone do lead aparece uma etiqueta com o número/instância do WhatsApp por onde essa conversa está acontecendo (útil quando você tem mais de um número cadastrado).",
             ]}
           />
         </div>
@@ -162,6 +164,11 @@ const SECTIONS: Section[] = [
         <Tip>
           O sino no canto superior direito da tela avisa quando um lead está sem resposta há mais de 24 horas.
           Clique nele para ver a lista e ir direto para a conversa.
+        </Tip>
+        <Tip>
+          Quando a IA está ativa: ela ouve os áudios que o cliente manda (a transcrição aparece no lugar do áudio no
+          chat), enxerga as imagens que ele envia, e pode responder anexando um arquivo do catálogo "Arquivos para
+          envio" quando fizer sentido — tudo automático, sem precisar de nenhum atendente.
         </Tip>
       </div>
     ),
@@ -211,11 +218,32 @@ const SECTIONS: Section[] = [
           items={[
             'Clique em "Nova automação" e escolha o gatilho: nova conversa, mensagem recebida, cliente muda de etapa do funil ou etiqueta aplicada.',
             "Adicione condições (opcional) para restringir quando a automação deve rodar — por exemplo, só disparar se a mensagem contiver uma palavra específica.",
-            "Adicione uma ou mais ações: enviar mensagem, aplicar etiqueta, mover etapa do funil, atribuir a um atendente, acionar a IA ou notificar a equipe internamente.",
+            "Adicione uma ou mais ações (veja a lista completa abaixo).",
             'Use o botão de "testar" (ícone de play) em uma automação existente para simular a execução em um cliente escolhido antes de confiar 100% nela.',
             "Use o interruptor para ativar/desativar uma automação sem precisar excluí-la.",
           ]}
         />
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">Ações disponíveis</p>
+          <Steps
+            items={[
+              "Enviar mensagem — texto fixo.",
+              "Aplicar etiqueta / Remover etiqueta.",
+              "Mover etapa do funil.",
+              "Atribuir a um atendente.",
+              "Acionar a IA — a IA vinculada ao número dessa conversa (ou a IA padrão, se o número não tiver uma própria) gera e envia a resposta.",
+              "Pausar a IA nesta conversa / Retomar a IA nesta conversa.",
+              "Pausar follow-ups deste cliente / Retomar follow-ups deste cliente — afeta todos os follow-ups do cliente, não só um.",
+              "Iniciar um follow-up — começa uma sequência específica para o cliente do evento (não duplica se ele já estiver rodando ou pausado nela).",
+              "Notificar equipe interna — só registra um log, não envia nada ao cliente.",
+            ]}
+          />
+        </div>
+        <Tip>
+          Exemplo prático: gatilho "Etiqueta aplicada" na etiqueta "Atendimento humano" + ações "Pausar a IA nesta
+          conversa" e "Pausar follow-ups deste cliente" — assim, uma etiqueta só desliga tudo automaticamente pra
+          aquele lead.
+        </Tip>
       </div>
     ),
   },
@@ -337,6 +365,7 @@ const SECTIONS: Section[] = [
                 "URL e chave de API são opcionais — deixe em branco para usar as credenciais padrão do sistema, ou preencha se essa instância estiver em outra Evolution API.",
                 "Só pode haver uma instância ativa por módulo. Para trocar o número de um módulo, desative a instância atual antes de ativar a nova.",
                 "Use o ícone de QR Code em cada instância para ver o status da conexão e conectar o número, do mesmo jeito que na instância padrão.",
+                'Ao criar a instância, o sistema tenta configurar o webhook dela automaticamente na Evolution API (é isso que faz as mensagens chegarem no CRM). Se aparecer um aviso de falha, ou se uma instância parar de receber mensagens depois de reconectar, use o ícone de webhook para reconfigurar manualmente.',
               ]}
             />
           </div>
@@ -345,12 +374,45 @@ const SECTIONS: Section[] = [
           <p className="mb-2 text-sm font-semibold text-ink-900">Inteligência Artificial</p>
           <Steps
             items={[
-              "Cadastre o provedor de IA (OpenAI, Anthropic/Claude ou outro compatível), o modelo e a chave de API.",
-              "Escreva o prompt de sistema — as instruções que definem como a IA deve se comportar e responder pelos clientes.",
+              "Dá para cadastrar mais de uma IA, cada uma com seu nome, provedor (OpenAI, Anthropic/Claude ou outro compatível), modelo, chave de API e prompt de sistema.",
+              'Cada IA pode ser vinculada a um número/instância específico do WhatsApp — a conversa que chegar por aquele número usa essa IA. Deixe "IA padrão (sem número específico)" para a IA usada quando o número da conversa não tiver uma própria.',
+              "Só pode haver uma IA ativa por número (e uma só IA padrão ativa) ao mesmo tempo — desative a atual antes de ativar outra para o mesmo número.",
+              'Use "Buscar modelos" (com a chave de API já preenchida) para escolher o modelo numa lista trazida direto do provedor, em vez de digitar o nome de cor.',
               "Ajuste temperatura (criatividade das respostas) e o limite de tokens por resposta.",
-              'Só uma configuração de IA fica "ativa" por vez — é ela que as automações usam ao acionar a IA.',
+              'A "Chave da OpenAI para busca e transcrição" no topo da aba é separada — só serve para a base de conhecimento e para a IA entender áudios, independente de qual provedor de chat você está usando.',
             ]}
           />
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">Base de conhecimento</p>
+          <P>
+            Documentos (PDF, texto ou imagem com descrição) que a IA usa só como referência para responder com mais
+            precisão — nunca são enviados ao cliente.
+          </P>
+          <div className="mt-3">
+            <Steps
+              items={[
+                'Clique em "Novo documento", envie o arquivo e, se for uma imagem, escreva a descrição (obrigatória nesse caso — não há leitura de texto na imagem).',
+                'Por padrão o documento fica disponível para todas as IAs cadastradas. Marque IAs específicas em "Disponível para" se quiser restringir.',
+                "O status mostra Processando/Pronto/Falhou — se falhar, confira se a chave da OpenAI (aba Inteligência Artificial) está configurada.",
+              ]}
+            />
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">Arquivos para envio</p>
+          <P>
+            Catálogo separado da base de conhecimento: arquivos que a própria IA pode escolher anexar e enviar ao
+            cliente durante a conversa (ex: tabela de preços, folder, formulário).
+          </P>
+          <div className="mt-3">
+            <Steps
+              items={[
+                'Clique em "Novo arquivo", envie o arquivo e escreva a descrição — é só por essa descrição que a IA decide quando faz sentido enviar aquele arquivo, então capriche.',
+                'Também dá pra restringir a IAs específicas em "Disponível para", do mesmo jeito que na base de conhecimento.',
+              ]}
+            />
+          </div>
         </div>
         <Tip>A chave de API fica criptografada no banco de dados e nunca é exibida em texto puro depois de salva.</Tip>
       </div>

@@ -4,7 +4,7 @@ import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { authenticate, requireRole } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
-import { getConnectionState, getQrCode } from "../../services/evolution";
+import { getConnectionState, getQrCode, configureInstanceWebhook } from "../../services/evolution";
 import { InstanceCredentials } from "../../services/whatsappInstances";
 import { logAudit } from "../../services/auditLog";
 
@@ -69,6 +69,10 @@ settingsRouter.get("/whatsapp-instances", requireRole("ADMIN"), async (_req, res
   res.json(instances.map(serializeInstance));
 });
 
+function webhookUrl(): string | null {
+  return env.appBaseUrl ? `${env.appBaseUrl.replace(/\/$/, "")}/webhooks/evolution` : null;
+}
+
 settingsRouter.post("/whatsapp-instances", requireRole("ADMIN"), async (req, res) => {
   const data = instanceSchema.parse(req.body);
   await assertSinglePurposeActive(data.purpose, data.active ?? true);
@@ -84,7 +88,21 @@ settingsRouter.post("/whatsapp-instances", requireRole("ADMIN"), async (req, res
     },
   });
   await logAudit(req.user!.sub, "create", "WhatsAppInstance", instance.id, { label: instance.label, purpose: instance.purpose });
-  res.status(201).json(serializeInstance(instance));
+
+  // Sem isso a instancia nunca recebe mensagens (webhook precisa ser configurado por instancia
+  // na Evolution API) - best-effort: a instancia e criada mesmo se essa chamada falhar, mas o
+  // admin ve o aviso e pode tentar de novo pelo botao "Configurar webhook".
+  let webhookWarning: string | undefined;
+  const url = webhookUrl();
+  if (!url) {
+    webhookWarning = "APP_BASE_URL nao configurada no backend - configure o webhook manualmente na Evolution API.";
+  } else {
+    const credentials = await credentialsForInstance(instance.id);
+    const result = await configureInstanceWebhook(credentials, url);
+    if (!result.success) webhookWarning = `Instancia criada, mas falhou ao configurar o webhook automaticamente: ${result.errorMessage}`;
+  }
+
+  res.status(201).json({ ...serializeInstance(instance), webhookWarning });
 });
 
 settingsRouter.put("/whatsapp-instances/:id", requireRole("ADMIN"), async (req, res) => {
@@ -147,4 +165,30 @@ settingsRouter.get("/whatsapp-instances/:id/qrcode", requireRole("ADMIN"), async
   const credentials = await credentialsForInstance(req.params.id);
   const qr = await getQrCode(credentials);
   res.json(qr ?? { base64: null });
+});
+
+settingsRouter.post("/whatsapp-instances/:id/configure-webhook", requireRole("ADMIN"), async (req, res) => {
+  const url = webhookUrl();
+  if (!url) throw new AppError("APP_BASE_URL nao configurada no backend", 400);
+
+  const credentials = await credentialsForInstance(req.params.id);
+  const result = await configureInstanceWebhook(credentials, url);
+  if (!result.success) throw new AppError(`Falha ao configurar o webhook: ${result.errorMessage}`, 502);
+  res.json({ success: true });
+});
+
+settingsRouter.post("/evolution/configure-webhook", requireRole("ADMIN"), async (_req, res) => {
+  if (!env.evolutionApiUrl || !env.evolutionInstanceName) throw new AppError("Evolution API nao configurada", 400);
+  const url = webhookUrl();
+  if (!url) throw new AppError("APP_BASE_URL nao configurada no backend", 400);
+
+  const credentials: InstanceCredentials = {
+    instanceId: null,
+    instanceName: env.evolutionInstanceName,
+    apiUrl: env.evolutionApiUrl,
+    apiKey: env.evolutionApiKey,
+  };
+  const result = await configureInstanceWebhook(credentials, url);
+  if (!result.success) throw new AppError(`Falha ao configurar o webhook: ${result.errorMessage}`, 502);
+  res.json({ success: true });
 });

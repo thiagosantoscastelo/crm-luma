@@ -18,10 +18,16 @@ const conditionSchema = z.object({
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("send_message"), content: z.string().min(1) }),
   z.object({ type: z.literal("apply_tag"), tagId: z.string() }),
+  z.object({ type: z.literal("remove_tag"), tagId: z.string() }),
   z.object({ type: z.literal("move_funnel_stage"), funnelStageId: z.string() }),
   z.object({ type: z.literal("assign_user"), userId: z.string() }),
   z.object({ type: z.literal("trigger_ai") }),
   z.object({ type: z.literal("notify_internal"), message: z.string().min(1) }),
+  z.object({ type: z.literal("pause_ai") }),
+  z.object({ type: z.literal("resume_ai") }),
+  z.object({ type: z.literal("pause_followups") }),
+  z.object({ type: z.literal("resume_followups") }),
+  z.object({ type: z.literal("start_followup"), followUpId: z.string() }),
 ]);
 
 const automationSchema = z.object({
