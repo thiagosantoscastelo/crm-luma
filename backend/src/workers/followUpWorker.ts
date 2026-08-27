@@ -122,7 +122,7 @@ async function processDueRuns() {
 
       const conversation = run.conversationId
         ? await prisma.conversation.findUnique({ where: { id: run.conversationId } })
-        : await findOrCreateOpenConversation(run.clientId, run.client.phone, instance?.instanceId);
+        : (await findOrCreateOpenConversation(run.clientId, run.client.phone, instance?.instanceId)).conversation;
 
       if (conversation) {
         const message = await prisma.message.create({

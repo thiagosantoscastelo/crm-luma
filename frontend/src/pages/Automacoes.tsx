@@ -284,11 +284,15 @@ function AutomationForm({
           <div className="space-y-2">
             {conditions.map((cond, i) => (
               <div key={i} className="flex items-center gap-2">
-                <Select value={cond.field} onChange={(e) => updateCondition(i, { field: e.target.value as AutomationCondition["field"] })}>
+                <Select
+                  value={cond.field}
+                  onChange={(e) => updateCondition(i, { field: e.target.value as AutomationCondition["field"], value: "" })}
+                >
                   <option value="message.content">Conteúdo da mensagem</option>
                   <option value="client.name">Nome do cliente</option>
                   <option value="client.phone">Telefone do cliente</option>
                   <option value="client.funnelStageId">Etapa do funil (ID)</option>
+                  <option value="tag.id">Etiqueta aplicada</option>
                 </Select>
                 <Select value={cond.operator} onChange={(e) => updateCondition(i, { operator: e.target.value as AutomationCondition["operator"] })} className="!w-40">
                   <option value="contains">contém</option>
@@ -296,7 +300,18 @@ function AutomationForm({
                   <option value="equals">igual a</option>
                   <option value="not_equals">diferente de</option>
                 </Select>
-                <Input value={cond.value} onChange={(e) => updateCondition(i, { value: e.target.value })} placeholder="valor" />
+                {cond.field === "tag.id" ? (
+                  <Select value={cond.value} onChange={(e) => updateCondition(i, { value: e.target.value })}>
+                    <option value="">Selecione a etiqueta</option>
+                    {tags.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Input value={cond.value} onChange={(e) => updateCondition(i, { value: e.target.value })} placeholder="valor" />
+                )}
                 <button type="button" onClick={() => setConditions((prev) => prev.filter((_, idx) => idx !== i))} className="text-red-600">
                   <Trash2 size={16} />
                 </button>

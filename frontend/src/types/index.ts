@@ -110,7 +110,7 @@ export interface Message {
 export type AutomationTrigger = "new_conversation" | "message_received" | "funnel_stage_changed" | "tag_applied";
 
 export interface AutomationCondition {
-  field: "message.content" | "client.name" | "client.phone" | "client.funnelStageId";
+  field: "message.content" | "client.name" | "client.phone" | "client.funnelStageId" | "tag.id";
   operator: "equals" | "not_equals" | "contains" | "not_contains";
   value: string;
 }

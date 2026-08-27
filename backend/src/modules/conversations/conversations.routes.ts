@@ -178,6 +178,14 @@ conversationsRouter.put("/:id/assign", async (req, res) => {
 conversationsRouter.put("/:id/ai-toggle", async (req, res) => {
   const { aiEnabled } = z.object({ aiEnabled: z.boolean() }).parse(req.body);
   const conversation = await prisma.conversation.update({ where: { id: req.params.id }, data: { aiEnabled } });
+
+  // Desligar a IA manualmente tambem pausa os follow-ups do cliente — sem isso a automacao
+  // continua mandando mensagem mesmo com a IA desligada, o que confunde quem assumiu a conversa.
+  // Reativar a IA nao retoma os follow-ups automaticamente: quem assumiu decide se quer retomar.
+  if (!aiEnabled) {
+    await prisma.followUpRun.updateMany({ where: { clientId: conversation.clientId, status: "RUNNING" }, data: { status: "PAUSED" } });
+  }
+
   res.json(conversation);
 });
 
@@ -218,7 +226,7 @@ conversationsRouter.post("/start", async (req, res) => {
     await logAudit(req.user!.sub, "create", "Client", client.id, { name: client.name, source: "manual_conversation" });
   }
 
-  const conversation = await findOrCreateOpenConversation(client.id, normalizedPhone);
+  const { conversation } = await findOrCreateOpenConversation(client.id, normalizedPhone);
   const full = await prisma.conversation.findUnique({ where: { id: conversation.id }, include: CONVERSATION_DETAIL_INCLUDE });
 
   res.status(201).json(serializeConversation(full));

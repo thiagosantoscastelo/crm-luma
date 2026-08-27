@@ -6,6 +6,7 @@ import { getBase64FromMediaMessage } from "../../services/evolution";
 import { resolveInstanceByName, InstanceCredentials } from "../../services/whatsappInstances";
 import { saveBase64ToUploads } from "../../services/mediaStorage";
 import { transcribeAudio } from "../../services/transcription";
+import { findOrCreateOpenConversation } from "../../services/conversationHelper";
 import { publishEvent } from "../../services/eventBus";
 import { MessageType } from "@prisma/client";
 
@@ -96,17 +97,11 @@ async function handleInboundMessage(instanceName: string | undefined, data: Evol
     });
   }
 
-  let conversation = await prisma.conversation.findFirst({
-    where: { clientId: client.id, status: { in: ["ABERTA", "PENDENTE"] } },
-    orderBy: { createdAt: "desc" },
-  });
-
-  const isNewConversation = !conversation;
-  if (!conversation) {
-    conversation = await prisma.conversation.create({
-      data: { clientId: client.id, whatsappNumber: phone, status: "ABERTA", instanceId: instance?.instanceId ?? undefined },
-    });
-  }
+  const { conversation, wasCreated: isNewConversation } = await findOrCreateOpenConversation(
+    client.id,
+    phone,
+    instance?.instanceId ?? null
+  );
 
   const message = await prisma.message.create({
     data: {
