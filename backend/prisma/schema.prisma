@@ -677,7 +677,7 @@ model SocialAgentSettings {
   id                 String    @id @default(cuid())
   enabled            Boolean   @default(false)
   aiSettingsId       String?   @map("ai_settings_id") // qual IA (provider/chave/modelo) o agente usa; null = IA padrao ativa
-  imageModel         String    @default("gpt-image-1") @map("image_model") // OpenAI Images (usa a chave OpenAI auxiliar)
+  imageModel         String    @default("gpt-image-2") @map("image_model") // OpenAI Images (usa a chave OpenAI auxiliar)
   timezone           String    @default("America/Sao_Paulo")
   dailyRunHour       Int       @default(6) @map("daily_run_hour") // hora local da rotina diaria (pesquisa + criacao)
   leadDays           Int       @default(1) @map("lead_days") // com quantos dias de antecedencia criar a peca para aprovacao

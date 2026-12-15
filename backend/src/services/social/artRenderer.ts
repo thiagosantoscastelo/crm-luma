@@ -32,11 +32,23 @@ export async function generateBaseImage(apiKey: string, imageModel: string, prom
     "Pessoas e animais devem parecer reais e respeitosos; nada mórbido, sem caixões ou cenas de sofrimento explícito.",
   ].join(" ");
 
-  const res = await axios.post(
-    "https://api.openai.com/v1/images/generations",
-    { model: imageModel, prompt: fullPrompt, size, n: 1, quality: "high" },
-    { headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, timeout: 240_000 }
-  );
+  const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" };
+  const request = (model: string) =>
+    axios.post("https://api.openai.com/v1/images/generations", { model, prompt: fullPrompt, size, n: 1, quality: "high" }, { headers, timeout: 240_000 });
+
+  let res;
+  try {
+    res = await request(imageModel);
+  } catch (err) {
+    // Modelo descontinuado/inexistente: tenta o modelo de imagem mais recente disponivel na chave
+    const fallback = isUnknownModelError(err) ? await latestImageModel(apiKey, imageModel) : null;
+    if (!fallback) throw new Error(openAIErrorMessage(err));
+    try {
+      res = await request(fallback);
+    } catch (err2) {
+      throw new Error(openAIErrorMessage(err2));
+    }
+  }
   const item = res.data?.data?.[0];
   if (item?.b64_json) return Buffer.from(item.b64_json, "base64");
   if (item?.url) {
@@ -44,6 +56,38 @@ export async function generateBaseImage(apiKey: string, imageModel: string, prom
     return Buffer.from(img.data);
   }
   throw new Error("Serviço de imagem não retornou imagem");
+}
+
+function isUnknownModelError(err: unknown): boolean {
+  if (!axios.isAxiosError(err)) return false;
+  const e = err.response?.data?.error;
+  return (err.response?.status === 400 || err.response?.status === 404) && (e?.param === "model" || /model/i.test(e?.message ?? ""));
+}
+
+function openAIErrorMessage(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    const msg = err.response?.data?.error?.message;
+    if (msg) return `${err.response?.status}: ${msg}`;
+  }
+  return (err as Error).message;
+}
+
+/** Escolhe o gpt-image estavel mais recente (ex.: gpt-image-2) disponivel para a chave. */
+export function pickImageModel(ids: string[], exclude: string): string | null {
+  const candidates = ids
+    .map((id) => ({ id, m: /^gpt-image-(\d+)(?:\.(\d+))?$/.exec(id) }))
+    .filter((c): c is { id: string; m: RegExpExecArray } => !!c.m && c.id !== exclude)
+    .sort((a, b) => Number(b.m[1]) - Number(a.m[1]) || Number(b.m[2] ?? 0) - Number(a.m[2] ?? 0));
+  return candidates[0]?.id ?? null;
+}
+
+async function latestImageModel(apiKey: string, exclude: string): Promise<string | null> {
+  try {
+    const res = await axios.get("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${apiKey}` }, timeout: 30_000 });
+    return pickImageModel((res.data?.data ?? []).map((m: { id: string }) => m.id), exclude);
+  } catch {
+    return null;
+  }
 }
 
 // ------------------------------------------------------------
