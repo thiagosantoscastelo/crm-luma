@@ -15,6 +15,7 @@ import { Servicos } from "./pages/Servicos";
 import { Usuarios } from "./pages/Usuarios";
 import { Configuracoes } from "./pages/Configuracoes";
 import { Documentacao } from "./pages/Documentacao";
+import { MetaAds } from "./pages/MetaAds";
 
 export default function App() {
   return (
@@ -43,6 +44,14 @@ export default function App() {
           element={
             <ProtectedRoute adminOnly>
               <Usuarios />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/meta-ads"
+          element={
+            <ProtectedRoute adminOnly>
+              <MetaAds />
             </ProtectedRoute>
           }
         />

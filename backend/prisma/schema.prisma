@@ -17,18 +17,18 @@ enum UserRole {
 }
 
 model User {
-  id           String    @id @default(cuid())
+  id           String   @id @default(cuid())
   name         String
-  email        String    @unique
-  passwordHash String    @map("password_hash")
-  role         UserRole  @default(ATENDENTE)
-  active       Boolean   @default(true)
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(ATENDENTE)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
-  assignedClients      Client[]       @relation("ClientAssignedUser")
+  assignedClients       Client[]       @relation("ClientAssignedUser")
   assignedConversations Conversation[] @relation("ConversationAssignedUser")
-  auditLogs            AuditLog[]
+  auditLogs             AuditLog[]
 
   @@map("users")
 }
@@ -38,27 +38,32 @@ model User {
 // ============================================================
 
 model Client {
-  id             String   @id @default(cuid())
+  id             String       @id @default(cuid())
   name           String
-  phone          String   @unique
+  phone          String       @unique
   email          String?
-  document       String?  @map("document")
+  document       String?      @map("document")
   address        Json?
-  customFields   Json     @default("{}") @map("custom_fields")
-  funnelStageId  String?  @map("funnel_stage_id")
+  customFields   Json         @default("{}") @map("custom_fields")
+  funnelStageId  String?      @map("funnel_stage_id")
   funnelStage    FunnelStage? @relation(fields: [funnelStageId], references: [id])
-  assignedUserId String?  @map("assigned_user_id")
-  assignedUser   User?    @relation("ClientAssignedUser", fields: [assignedUserId], references: [id])
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  assignedUserId String?      @map("assigned_user_id")
+  assignedUser   User?        @relation("ClientAssignedUser", fields: [assignedUserId], references: [id])
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
 
-  tags              ClientTag[]
-  conversations     Conversation[]
-  followUpRuns      FollowUpRun[]
-  billingReminders  BillingReminder[]
+  tags                ClientTag[]
+  conversations       Conversation[]
+  followUpRuns        FollowUpRun[]
+  billingReminders    BillingReminder[]
   billingReminderLogs BillingReminderLog[]
-  scheduledMessages ScheduledMessageRecipient[]
-  clientServices    ClientService[]
+  scheduledMessages   ScheduledMessageRecipient[]
+  clientServices      ClientService[]
+  metaEvents          MetaConversionEvent[]
+
+  // LGPD: oposicao ao compartilhamento com a Meta (eventos e publicos)
+  metaOptOut   Boolean   @default(false) @map("meta_opt_out")
+  metaOptOutAt DateTime? @map("meta_opt_out_at")
 
   @@index([funnelStageId])
   @@index([assignedUserId])
@@ -81,6 +86,8 @@ model Service {
 
   subscriptions    ClientService[]
   billingReminders BillingReminder[]
+  metaEvents       MetaConversionEvent[]
+  metaAudience     MetaAudience?
 
   @@map("services")
 }
@@ -108,6 +115,7 @@ model ClientService {
   updatedAt   DateTime            @updatedAt @map("updated_at")
 
   billingReminders BillingReminder[]
+  metaEvents       MetaConversionEvent[]
 
   @@index([clientId])
   @@index([serviceId])
@@ -218,21 +226,21 @@ enum MessageSender {
 }
 
 model Message {
-  id                  String            @id @default(cuid())
-  conversationId      String            @map("conversation_id")
-  conversation        Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  direction           MessageDirection
-  type                MessageType       @default(TEXT)
-  content             String            @db.Text
-  mediaUrl            String?           @map("media_url")
-  status              MessageStatus     @default(PENDING)
-  sender              MessageSender     @default(HUMAN)
-  senderUserId        String?           @map("sender_user_id")
-  evolutionMessageId  String?           @map("evolution_message_id")
-  errorMessage        String?           @map("error_message")
-  instanceId          String?           @map("instance_id") // qual instancia (numero) da Evolution API enviou/recebeu esta mensagem
-  instance            WhatsAppInstance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
-  createdAt           DateTime          @default(now()) @map("created_at")
+  id                 String            @id @default(cuid())
+  conversationId     String            @map("conversation_id")
+  conversation       Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  direction          MessageDirection
+  type               MessageType       @default(TEXT)
+  content            String            @db.Text
+  mediaUrl           String?           @map("media_url")
+  status             MessageStatus     @default(PENDING)
+  sender             MessageSender     @default(HUMAN)
+  senderUserId       String?           @map("sender_user_id")
+  evolutionMessageId String?           @map("evolution_message_id")
+  errorMessage       String?           @map("error_message")
+  instanceId         String?           @map("instance_id") // qual instancia (numero) da Evolution API enviou/recebeu esta mensagem
+  instance           WhatsAppInstance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
+  createdAt          DateTime          @default(now()) @map("created_at")
 
   @@index([conversationId])
   @@index([evolutionMessageId])
@@ -347,15 +355,15 @@ enum ScheduledMessageStatus {
 }
 
 model ScheduledMessage {
-  id            String                  @id @default(cuid())
-  name          String
-  content       String                  @db.Text
-  targetType    String                  @map("target_type") // SINGLE | TAG | FUNNEL_STAGE | ALL
-  targetConfig  Json                    @default("{}") @map("target_config")
-  scheduledFor  DateTime                @map("scheduled_for")
-  status        ScheduledMessageStatus  @default(PENDING)
-  createdAt     DateTime                @default(now()) @map("created_at")
-  updatedAt     DateTime                @updatedAt @map("updated_at")
+  id           String                 @id @default(cuid())
+  name         String
+  content      String                 @db.Text
+  targetType   String                 @map("target_type") // SINGLE | TAG | FUNNEL_STAGE | ALL
+  targetConfig Json                   @default("{}") @map("target_config")
+  scheduledFor DateTime               @map("scheduled_for")
+  status       ScheduledMessageStatus @default(PENDING)
+  createdAt    DateTime               @default(now()) @map("created_at")
+  updatedAt    DateTime               @updatedAt @map("updated_at")
 
   recipients ScheduledMessageRecipient[]
 
@@ -369,14 +377,14 @@ enum ScheduledMessageRecipientStatus {
 }
 
 model ScheduledMessageRecipient {
-  id                 String                           @id @default(cuid())
-  scheduledMessageId String                           @map("scheduled_message_id")
-  scheduledMessage   ScheduledMessage                 @relation(fields: [scheduledMessageId], references: [id], onDelete: Cascade)
-  clientId           String                           @map("client_id")
-  client             Client                           @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  status             ScheduledMessageRecipientStatus  @default(PENDING)
-  errorMessage       String?                          @map("error_message")
-  sentAt             DateTime?                        @map("sent_at")
+  id                 String                          @id @default(cuid())
+  scheduledMessageId String                          @map("scheduled_message_id")
+  scheduledMessage   ScheduledMessage                @relation(fields: [scheduledMessageId], references: [id], onDelete: Cascade)
+  clientId           String                          @map("client_id")
+  client             Client                          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  status             ScheduledMessageRecipientStatus @default(PENDING)
+  errorMessage       String?                         @map("error_message")
+  sentAt             DateTime?                       @map("sent_at")
 
   @@index([scheduledMessageId])
   @@index([clientId])
@@ -398,7 +406,7 @@ model BillingReminder {
   client          Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
   dueDay          Int?           @map("due_day") // usado apenas quando clientId e informado (sem servico vinculado)
   daysOffset      Int            @map("days_offset") // negativo = antes do vencimento, positivo = depois
-  messageTemplate String         @db.Text @map("message_template")
+  messageTemplate String         @map("message_template") @db.Text
   channel         String         @default("WHATSAPP")
   active          Boolean        @default(true)
   createdAt       DateTime       @default(now()) @map("created_at")
@@ -418,14 +426,14 @@ enum BillingReminderLogStatus {
 }
 
 model BillingReminderLog {
-  id                 String                    @id @default(cuid())
-  billingReminderId  String                    @map("billing_reminder_id")
-  billingReminder    BillingReminder           @relation(fields: [billingReminderId], references: [id], onDelete: Cascade)
-  clientId           String?                   @map("client_id") // qual cliente recebeu (relevante quando o lembrete e por servico/padrao)
-  client             Client?                   @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  status             BillingReminderLogStatus
-  errorMessage       String?                   @map("error_message")
-  sentAt             DateTime                  @default(now()) @map("sent_at")
+  id                String                   @id @default(cuid())
+  billingReminderId String                   @map("billing_reminder_id")
+  billingReminder   BillingReminder          @relation(fields: [billingReminderId], references: [id], onDelete: Cascade)
+  clientId          String?                  @map("client_id") // qual cliente recebeu (relevante quando o lembrete e por servico/padrao)
+  client            Client?                  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  status            BillingReminderLogStatus
+  errorMessage      String?                  @map("error_message")
+  sentAt            DateTime                 @default(now()) @map("sent_at")
 
   @@index([billingReminderId])
   @@index([clientId])
@@ -437,21 +445,21 @@ model BillingReminderLog {
 // ============================================================
 
 model AISettings {
-  id                   String   @id @default(cuid())
-  name                 String   @default("IA")
-  provider             String   // OPENAI | ANTHROPIC | CUSTOM
-  apiKeyEncrypted      String   @map("api_key_encrypted")
+  id                   String            @id @default(cuid())
+  name                 String            @default("IA")
+  provider             String // OPENAI | ANTHROPIC | CUSTOM
+  apiKeyEncrypted      String            @map("api_key_encrypted")
   model                String
-  baseUrl              String?  @map("base_url")
-  systemPrompt         String   @db.Text @map("system_prompt")
-  temperature          Decimal  @default(0.7) @db.Decimal(3, 2)
-  maxTokens            Int      @default(1024) @map("max_tokens")
-  allowedAutomationIds Json     @default("[]") @map("allowed_automation_ids")
-  active               Boolean  @default(true)
-  whatsAppInstanceId   String?  @map("whatsapp_instance_id") // null = IA padrao (usada quando a instancia da conversa nao tem IA propria)
+  baseUrl              String?           @map("base_url")
+  systemPrompt         String            @map("system_prompt") @db.Text
+  temperature          Decimal           @default(0.7) @db.Decimal(3, 2)
+  maxTokens            Int               @default(1024) @map("max_tokens")
+  allowedAutomationIds Json              @default("[]") @map("allowed_automation_ids")
+  active               Boolean           @default(true)
+  whatsAppInstanceId   String?           @map("whatsapp_instance_id") // null = IA padrao (usada quando a instancia da conversa nao tem IA propria)
   whatsAppInstance     WhatsAppInstance? @relation(fields: [whatsAppInstanceId], references: [id], onDelete: SetNull)
-  createdAt            DateTime @default(now()) @map("created_at")
-  updatedAt            DateTime @updatedAt @map("updated_at")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
 
   knowledgeDocumentLinks KnowledgeDocumentAI[]
   sendableFileLinks      AISendableFileAI[]
@@ -489,8 +497,8 @@ model KnowledgeDocument {
   createdAt    DateTime                @default(now()) @map("created_at")
   updatedAt    DateTime                @updatedAt @map("updated_at")
 
-  chunks   KnowledgeChunk[]
-  aiLinks  KnowledgeDocumentAI[]
+  chunks  KnowledgeChunk[]
+  aiLinks KnowledgeDocumentAI[]
 
   @@map("knowledge_documents")
 }
@@ -499,9 +507,9 @@ model KnowledgeDocument {
 // preserva o comportamento de documentos ja cadastrados antes desta tabela existir.
 model KnowledgeDocumentAI {
   knowledgeDocumentId String            @map("knowledge_document_id")
-  aiSettingsId         String            @map("ai_settings_id")
-  knowledgeDocument    KnowledgeDocument @relation(fields: [knowledgeDocumentId], references: [id], onDelete: Cascade)
-  aiSettings           AISettings        @relation(fields: [aiSettingsId], references: [id], onDelete: Cascade)
+  aiSettingsId        String            @map("ai_settings_id")
+  knowledgeDocument   KnowledgeDocument @relation(fields: [knowledgeDocumentId], references: [id], onDelete: Cascade)
+  aiSettings          AISettings        @relation(fields: [aiSettingsId], references: [id], onDelete: Cascade)
 
   @@id([knowledgeDocumentId, aiSettingsId])
   @@map("knowledge_document_ai")
@@ -542,9 +550,9 @@ model AISendableFile {
 // Mesma regra: sem vinculo = arquivo disponivel para enviar por TODAS as IAs.
 model AISendableFileAI {
   aiSendableFileId String         @map("ai_sendable_file_id")
-  aiSettingsId      String         @map("ai_settings_id")
-  aiSendableFile    AISendableFile @relation(fields: [aiSendableFileId], references: [id], onDelete: Cascade)
-  aiSettings        AISettings     @relation(fields: [aiSettingsId], references: [id], onDelete: Cascade)
+  aiSettingsId     String         @map("ai_settings_id")
+  aiSendableFile   AISendableFile @relation(fields: [aiSendableFileId], references: [id], onDelete: Cascade)
+  aiSettings       AISettings     @relation(fields: [aiSettingsId], references: [id], onDelete: Cascade)
 
   @@id([aiSendableFileId, aiSettingsId])
   @@map("ai_sendable_file_ai")
@@ -567,4 +575,311 @@ model AuditLog {
   @@index([userId])
   @@index([entity, entityId])
   @@map("audit_logs")
+}
+
+// ============================================================
+// Integracao Meta Ads (Conversions API + Publicos personalizados)
+// ============================================================
+
+// Registro unico (singleton) com a configuracao da integracao. O token fica criptografado.
+model MetaIntegration {
+  id                   String    @id @default(cuid())
+  enabled              Boolean   @default(false)
+  pixelId              String?   @map("pixel_id")
+  accessTokenEncrypted String?   @map("access_token_encrypted")
+  testEventCode        String?   @map("test_event_code")
+  testMode             Boolean   @default(true) @map("test_mode")
+  adAccountId          String?   @map("ad_account_id")
+  qualifiedStageId     String?   @map("qualified_stage_id")
+  enabledEvents        String[]  @default(["PLAN_CONTRACTED"]) @map("enabled_events")
+  audiencesEnabled     Boolean   @default(false) @map("audiences_enabled")
+  legalBasisNote       String?   @map("legal_basis_note") @db.Text
+  lastTestAt           DateTime? @map("last_test_at")
+  lastTestOk           Boolean?  @map("last_test_ok")
+  lastTestMessage      String?   @map("last_test_message") @db.Text
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@map("meta_integration")
+}
+
+enum MetaEventKind {
+  LEAD
+  QUALIFIED_LEAD
+  PLAN_CONTRACTED
+  PAYMENT_CONFIRMED
+  PLAN_CANCELED
+}
+
+enum MetaEventStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model MetaConversionEvent {
+  id              String          @id @default(cuid())
+  // Hash deterministico (tipo + cliente + referencia): impede enviar a mesma conversao duas vezes
+  eventId         String          @unique @map("event_id")
+  kind            MetaEventKind
+  eventName       String          @map("event_name")
+  clientId        String?         @map("client_id")
+  client          Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientServiceId String?         @map("client_service_id")
+  clientService   ClientService?  @relation(fields: [clientServiceId], references: [id], onDelete: SetNull)
+  serviceId       String?         @map("service_id")
+  service         Service?        @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  value           Decimal?        @db.Decimal(10, 2)
+  occurredAt      DateTime        @map("occurred_at")
+  status          MetaEventStatus @default(PENDING)
+  attempts        Int             @default(0)
+  lastError       String?         @map("last_error") @db.Text
+  fbtraceId       String?         @map("fbtrace_id")
+  testEventCode   String?         @map("test_event_code")
+  sentAt          DateTime?       @map("sent_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([occurredAt])
+  @@index([clientId])
+  @@index([serviceId])
+  @@map("meta_conversion_events")
+}
+
+// Um publico personalizado (lista de clientes) por plano, para gerar Lookalikes no Gerenciador de Anuncios
+model MetaAudience {
+  id             String    @id @default(cuid())
+  serviceId      String    @unique @map("service_id")
+  service        Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  audienceId     String    @map("audience_id")
+  name           String
+  lastSyncedAt   DateTime? @map("last_synced_at")
+  lastSyncCount  Int?      @map("last_sync_count")
+  lastSyncStatus String?   @map("last_sync_status")
+  lastSyncError  String?   @map("last_sync_error") @db.Text
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@map("meta_audiences")
+}
+
+// ============================================================
+// LUMA SOCIAL AI — agente de marketing (pesquisa, criacao, aprovacao, publicacao)
+// Regra de ouro: NADA e publicado sem aprovacao expressa de um ADMIN registrada em
+// SocialPost.approvedById/approvedVersion. Silencio nunca vira aprovacao.
+// ============================================================
+
+// Configuracao singleton do agente
+model SocialAgentSettings {
+  id                 String    @id @default(cuid())
+  enabled            Boolean   @default(false)
+  aiSettingsId       String?   @map("ai_settings_id") // qual IA (provider/chave/modelo) o agente usa; null = IA padrao ativa
+  imageModel         String    @default("gpt-image-1") @map("image_model") // OpenAI Images (usa a chave OpenAI auxiliar)
+  timezone           String    @default("America/Sao_Paulo")
+  dailyRunHour       Int       @default(6) @map("daily_run_hour") // hora local da rotina diaria (pesquisa + criacao)
+  leadDays           Int       @default(1) @map("lead_days") // com quantos dias de antecedencia criar a peca para aprovacao
+  planningDays       Int       @default(7) @map("planning_days")
+  defaultNetworks    String[]  @default(["INSTAGRAM"]) @map("default_networks")
+  enabledFormats     String[]  @default(["FEED_4_5", "FEED_1_1", "CAROUSEL", "REELS"]) @map("enabled_formats")
+  brandGuidelines    String    @default("") @map("brand_guidelines") @db.Text // tom de voz, o que fazer / evitar
+  forbiddenTopics    String    @default("") @map("forbidden_topics") @db.Text
+  primaryColor       String    @default("#123E3B") @map("primary_color")
+  secondaryColor     String    @default("#C9A24B") @map("secondary_color")
+  backgroundColor    String    @default("#F2F8F5") @map("background_color")
+  fontFamily         String    @default("Sora") @map("font_family")
+  logoUrl            String?   @map("logo_url") // /uploads/... (logo oficial enviado pelo painel)
+  approverPhone      String?   @map("approver_phone") // WhatsApp que recebe o aviso de "aguardando aprovacao"
+  notifyWhatsApp     Boolean   @default(true) @map("notify_whatsapp")
+  maxOffersPerWeek   Int       @default(1) @map("max_offers_per_week")
+  webResearchEnabled Boolean   @default(true) @map("web_research_enabled")
+  lastDailyRunAt     DateTime? @map("last_daily_run_at")
+  lastDailyRunStatus String?   @map("last_daily_run_status") @db.Text
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@map("social_agent_settings")
+}
+
+enum SocialNetwork {
+  INSTAGRAM
+  FACEBOOK
+}
+
+// Conta oficial conectada. Arquitetura expansivel: novas redes = novo valor de SocialNetwork + um publisher.
+model SocialAccount {
+  id                   String        @id @default(cuid())
+  network              SocialNetwork
+  label                String
+  externalId           String        @map("external_id") // IG user id (Instagram) ou Page id (Facebook)
+  pageId               String?       @map("page_id")
+  username             String?
+  accessTokenEncrypted String        @map("access_token_encrypted") // token de Pagina (long-lived), criptografado
+  tokenExpiresAt       DateTime?     @map("token_expires_at") // null = nao expira (token de pagina derivado de token longo)
+  scopes               String[]      @default([])
+  capabilities         Json          @default("{}") // formatos suportados detectados/declarados
+  active               Boolean       @default(true)
+  lastCheckAt          DateTime?     @map("last_check_at")
+  lastCheckOk          Boolean?      @map("last_check_ok")
+  lastCheckMessage     String?       @map("last_check_message") @db.Text
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+
+  publications SocialPublication[]
+
+  @@unique([network, externalId])
+  @@map("social_accounts")
+}
+
+enum SocialPostStatus {
+  PLANNED // pauta no calendario, peca ainda nao criada
+  GENERATING // agente criando arte/legenda
+  PENDING_APPROVAL // aguardando decisao humana
+  CHANGES_REQUESTED // humano pediu ajustes; agente refazendo
+  APPROVED // aprovado expressamente; publicacao agendada
+  PUBLISHING
+  PUBLISHED
+  PARTIALLY_PUBLISHED
+  FAILED // falha de geracao ou de publicacao (ver lastError)
+  REJECTED
+  CANCELED
+}
+
+enum SocialFormat {
+  FEED_4_5
+  FEED_1_1
+  CAROUSEL
+  REELS
+  STORY
+}
+
+enum SocialSegment {
+  FUNERAL
+  PET
+  INSTITUCIONAL
+}
+
+model SocialPost {
+  id              String           @id @default(cuid())
+  plannedDate     DateTime         @map("planned_date") @db.Date // dia do calendario editorial
+  scheduledAt     DateTime?        @map("scheduled_at") // horario sugerido/definido para publicar
+  status          SocialPostStatus @default(PLANNED)
+  version         Int              @default(0) // incrementa a cada nova criacao/edicao — aprovacao vale para UMA versao
+  segment         SocialSegment
+  pillar          String // educativo, curiosidade, dica, emocional, ... (ver socialPillars.ts)
+  format          SocialFormat
+  networks        SocialNetwork[]  @default([INSTAGRAM])
+  topic           String           @db.Text
+  angle           String?          @db.Text // abordagem / gancho criativo
+  title           String? // headline curta usada na arte
+  caption         String?          @db.Text
+  cta             String?          @db.Text
+  hashtags        String[]         @default([])
+  overlayTexts    Json             @default("[]") // textos da(s) arte(s), um por slide — revisados antes de aplicar
+  visualBrief     String?          @map("visual_brief") @db.Text // prompt da imagem (sem texto embutido)
+  videoScript     String?          @map("video_script") @db.Text // roteiro para Reels
+  rationale       String?          @db.Text // justificativa estrategica
+  researchRefs    Json             @default("[]") @map("research_refs") // [{title,url,source}] — so referencias reais
+  reviewNotes     Json             @default("[]") @map("review_notes") // apontamentos do revisor automatico
+  pendingFeedback String?          @map("pending_feedback") @db.Text
+  approvedById    String?          @map("approved_by_id")
+  approvedAt      DateTime?        @map("approved_at")
+  approvedVersion Int?             @map("approved_version")
+  rejectedReason  String?          @map("rejected_reason") @db.Text
+  lastError       String?          @map("last_error") @db.Text
+  notifiedAt      DateTime?        @map("notified_at")
+  contentHash     String?          @map("content_hash") // evita publicar conteudo identico duas vezes
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  media        SocialPostMedia[]
+  revisions    SocialPostRevision[]
+  publications SocialPublication[]
+
+  @@index([plannedDate])
+  @@index([status])
+  @@map("social_posts")
+}
+
+model SocialPostMedia {
+  id        String     @id @default(cuid())
+  postId    String     @map("post_id")
+  post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  version   Int
+  position  Int        @default(0)
+  kind      String // IMAGE | VIDEO
+  url       String // /uploads/...
+  mimeType  String     @map("mime_type")
+  width     Int?
+  height    Int?
+  source    String     @default("AI") // AI | UPLOAD
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@index([postId, version])
+  @@map("social_post_media")
+}
+
+// Historico de decisoes e ajustes (auditoria do fluxo de aprovacao)
+model SocialPostRevision {
+  id        String     @id @default(cuid())
+  postId    String     @map("post_id")
+  post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  version   Int
+  action    String // GENERATED | CHANGES_REQUESTED | APPROVED | REJECTED | EDITED | PUBLISHED | FAILED | NOTIFIED
+  userId    String?    @map("user_id")
+  note      String?    @db.Text
+  snapshot  Json       @default("{}")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@index([postId])
+  @@map("social_post_revisions")
+}
+
+enum SocialPublicationStatus {
+  PENDING
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  SKIPPED
+}
+
+model SocialPublication {
+  id             String                  @id @default(cuid())
+  postId         String                  @map("post_id")
+  post           SocialPost              @relation(fields: [postId], references: [id], onDelete: Cascade)
+  accountId      String                  @map("account_id")
+  account        SocialAccount           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  network        SocialNetwork
+  postVersion    Int                     @map("post_version")
+  // postId + accountId + versao aprovada: impede publicar a mesma peca duas vezes na mesma conta
+  idempotencyKey String                  @unique @map("idempotency_key")
+  status         SocialPublicationStatus @default(PENDING)
+  containerId    String?                 @map("container_id")
+  externalId     String?                 @map("external_id")
+  permalink      String?
+  attempts       Int                     @default(0)
+  lastError      String?                 @map("last_error") @db.Text
+  publishedAt    DateTime?               @map("published_at")
+  insights       Json?
+  insightsAt     DateTime?               @map("insights_at")
+  createdAt      DateTime                @default(now()) @map("created_at")
+  updatedAt      DateTime                @updatedAt @map("updated_at")
+
+  @@index([postId])
+  @@index([status])
+  @@map("social_publications")
+}
+
+// Rodadas de pesquisa. Itens SEMPRE com fonte verificavel (url) ou de origem interna (CRM/calendario).
+model SocialResearchRun {
+  id        String   @id @default(cuid())
+  status    String // OK | PARTIAL | FAILED
+  summary   String?  @db.Text
+  items     Json     @default("[]") // [{type, title, insight, sourceUrl?, sourceName, segment}]
+  error     String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("social_research_runs")
 }

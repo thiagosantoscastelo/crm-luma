@@ -65,6 +65,7 @@ export interface Client {
   assignedUserId: string | null;
   assignedUser?: { id: string; name: string } | null;
   tags: Tag[];
+  metaOptOut?: boolean;
   createdAt: string;
 }
 

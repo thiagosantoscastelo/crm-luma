@@ -824,7 +824,7 @@ export function Inbox() {
                               </span>
                             )}
                             {msg.status === "FAILED" && (
-                              <span className="flex items-center gap-1 text-red-300">
+                              <span className="flex items-center gap-1 text-red-300 cursor-help" title={msg.errorMessage ?? "Falha ao enviar"}>
                                 <AlertCircle size={10} /> falha
                               </span>
                             )}

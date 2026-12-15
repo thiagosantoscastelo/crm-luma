@@ -8,6 +8,7 @@ import { generateAIReply, resolveActiveAISettings, ChatMessage, ContentPart, Kno
 import { searchRelevantChunks } from "./knowledgeBase";
 import { UPLOADS_DIR } from "./mediaStorage";
 import { publishEvent } from "./eventBus";
+import { trackFunnelStageChanged } from "./metaAds";
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = { png: "image/png", webp: "image/webp", gif: "image/gif", jpg: "image/jpeg", jpeg: "image/jpeg" };
 
@@ -186,6 +187,7 @@ async function executeAction(action: Action, event: AutomationEvent) {
       break;
     case "move_funnel_stage":
       await prisma.client.update({ where: { id: event.clientId }, data: { funnelStageId: action.funnelStageId } });
+      trackFunnelStageChanged([event.clientId], action.funnelStageId);
       break;
     case "assign_user":
       await prisma.client.update({ where: { id: event.clientId }, data: { assignedUserId: action.userId } });

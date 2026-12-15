@@ -4,6 +4,7 @@ import { redisConnection } from "../config/redis";
 export const followUpQueue = new Queue("follow-ups", { connection: redisConnection });
 export const scheduledMessageQueue = new Queue("scheduled-messages", { connection: redisConnection });
 export const billingReminderQueue = new Queue("billing-reminders", { connection: redisConnection });
+export const metaAdsQueue = new Queue("meta-ads", { connection: redisConnection });
 
 export async function scheduleRepeatableJobs() {
   await followUpQueue.add(
@@ -22,5 +23,12 @@ export async function scheduleRepeatableJobs() {
     "daily-check",
     {},
     { repeat: { pattern: "0 8 * * *" }, jobId: "billing-reminders-daily" }
+  );
+
+  // Meta Ads: recoloca na fila eventos PENDING que ficaram sem job (ex.: Redis reiniciado)
+  await metaAdsQueue.add(
+    "sweep-pending",
+    {},
+    { repeat: { pattern: "*/15 * * * *" }, jobId: "meta-ads-sweep" }
   );
 }

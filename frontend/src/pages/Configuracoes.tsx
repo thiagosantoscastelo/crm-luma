@@ -191,7 +191,7 @@ function WhatsAppInstancesSection() {
       id: editing?.id,
       label: form.get("label"),
       instanceName: form.get("instanceName"),
-      apiUrl: form.get("apiUrl") || undefined,
+      apiUrl: ((form.get("apiUrl") as string | null) ?? "").trim(),
       purpose: form.get("purpose"),
       ...(apiKey ? { apiKey } : {}),
     });

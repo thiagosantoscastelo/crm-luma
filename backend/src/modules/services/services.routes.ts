@@ -4,6 +4,7 @@ import { prisma } from "../../config/prisma";
 import { authenticate } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import { logAudit } from "../../services/auditLog";
+import { trackSubscriptionChange } from "../../services/metaAds";
 
 export const servicesRouter = Router();
 servicesRouter.use(authenticate);
@@ -94,6 +95,7 @@ servicesRouter.post("/subscriptions", async (req, res) => {
   if (!service) throw new AppError("Servico nao encontrado", 404);
 
   const subscription = await prisma.clientService.create({ data, include: SUBSCRIPTION_INCLUDE });
+  trackSubscriptionChange(null, subscription);
   await logAudit(req.user!.sub, "create", "ClientService", subscription.id, {
     clientId: data.clientId,
     serviceId: data.serviceId,
@@ -103,11 +105,14 @@ servicesRouter.post("/subscriptions", async (req, res) => {
 
 servicesRouter.put("/subscriptions/:id", async (req, res) => {
   const data = subscriptionSchema.partial().parse(req.body);
+  const before = await prisma.clientService.findUnique({ where: { id: req.params.id } });
+  if (!before) throw new AppError("Assinatura nao encontrada", 404);
   const subscription = await prisma.clientService.update({
     where: { id: req.params.id },
     data,
     include: SUBSCRIPTION_INCLUDE,
   });
+  trackSubscriptionChange(before, subscription);
   res.json(subscription);
 });
 

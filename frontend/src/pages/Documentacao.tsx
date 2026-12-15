@@ -15,6 +15,7 @@ import {
   BookOpen,
   Lightbulb,
   Smartphone,
+  Megaphone,
 } from "lucide-react";
 import { Card } from "../components/ui";
 
@@ -415,6 +416,89 @@ const SECTIONS: Section[] = [
           </div>
         </div>
         <Tip>A chave de API fica criptografada no banco de dados e nunca é exibida em texto puro depois de salva.</Tip>
+      </div>
+    ),
+  },
+  {
+    id: "meta-ads",
+    title: "Meta Ads (conversões de clientes)",
+    icon: Megaphone,
+    adminOnly: true,
+    content: (
+      <div className="space-y-5">
+        <P>
+          Envia à Meta (Conversions API) os clientes que contratam planos, para o algoritmo aprender o perfil de quem realmente compra, e mantém
+          públicos personalizados de compradores por plano, que servem de origem para Públicos Semelhantes (Lookalike).
+        </P>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">1. O que pegar no Meta Business</p>
+          <Steps
+            items={[
+              "Gerenciador de Eventos > seu Pixel/Dataset > Configurações: copie o ID do conjunto de dados (só números).",
+              'Na mesma tela, em "Conversions API", gere um token de acesso. Para usar também os públicos, gere o token de um Usuário do Sistema (Configurações do negócio > Usuários do sistema) com a permissão ads_management e acesso ao Pixel e à conta de anúncios.',
+              'Gerenciador de Eventos > "Eventos de teste": copie o código de teste (ex.: TEST12345).',
+              "Gerenciador de Anúncios: copie o ID da conta de anúncios (act_...). Aceite os Termos de Públicos Personalizados da conta, se a Meta pedir.",
+            ]}
+          />
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">2. Configurar no CRM (menu Meta Ads)</p>
+          <Steps
+            items={[
+              'Preencha ID do Pixel, token, código de teste e conta de anúncios. Deixe "Ambiente de teste" ligado no começo. O token fica criptografado no servidor e nunca volta para a tela.',
+              'Escolha quais eventos enviar. O principal é "Plano contratado". Para "Lead qualificado", escolha a etapa do funil que representa isso.',
+              'Ative a integração, clique em Salvar e depois em "Testar integração". O resultado do teste aparece na própria tela.',
+              'Vincule um plano a um cliente de teste (Clientes > cliente > planos). Em alguns segundos o evento aparece no histórico como Enviado e em "Eventos de teste" na Meta.',
+              'Com tudo certo, desligue "Ambiente de teste" e salve: a partir daí os eventos passam a valer para as campanhas.',
+            ]}
+          />
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">Quando cada evento é enviado</p>
+          <Steps
+            items={[
+              "Lead recebido (Lead): cliente novo criado pelo WhatsApp ou cadastrado manualmente. Importações de planilha não geram evento.",
+              "Lead qualificado (LeadQualificado): cliente movido para a etapa do funil configurada.",
+              "Plano contratado (Subscribe): plano vinculado ao cliente com status Ativo, com o valor do plano em BRL, o nome e a categoria do plano.",
+              "Pagamento confirmado (Purchase): data de pagamento preenchida ou alterada no plano do cliente.",
+              "Cancelamento (CancelamentoPlano): plano mudou para Cancelado.",
+            ]}
+          />
+          <Tip>
+            Cada evento tem um identificador fixo: editar o cliente ou salvar o plano de novo não reenvia a mesma conversão. A Meta só aceita
+            eventos de até 7 dias. Contratações mais antigas entram pelos públicos personalizados, não pelos eventos.
+          </Tip>
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">Falhas e reenvio</p>
+          <P>
+            Se o envio falhar por instabilidade ou limite da Meta, o sistema tenta de novo sozinho (até 6 vezes, com intervalos crescentes). Erros de
+            configuração, como token inválido, ficam com status Erro e o motivo no histórico. Corrija a configuração e use "Reenviar" no evento
+            ou "Reenviar eventos com erro".
+          </P>
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">Públicos de compradores e Lookalike</p>
+          <Steps
+            items={[
+              'Ative "Públicos personalizados" e salve. Na tabela de públicos, clique em "Sincronizar" (um plano) ou "Sincronizar todos" e confirme.',
+              'O CRM cria um público por plano ("Luma CRM | Compradores | nome do plano") e envia só os clientes com aquele plano Ativo, com e-mail, telefone e nome em hash SHA-256. Cada sincronização substitui a lista: quem cancelou ou se opôs sai do público.',
+              "No Gerenciador de Anúncios > Públicos, crie um Público Semelhante usando o público do plano como origem. Planos diferentes ficam em públicos separados.",
+              "A Meta pode levar até 24 horas para atualizar o tamanho do público. Sincronize de novo sempre que entrarem novos clientes.",
+            ]}
+          />
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-semibold text-ink-900">LGPD</p>
+          <Steps
+            items={[
+              "Só são enviados dados necessários para correspondência (e-mail, telefone, nome, país e o ID do cliente), sempre em hash. CPF, endereço e conversas nunca são enviados.",
+              'Registre a base legal e a finalidade no campo "Base legal e finalidade". A Política de Privacidade da Luma deve informar o compartilhamento com a Meta para fins de anúncios.',
+              'Se um cliente se opuser, edite o cadastro dele e marque "Cliente se opôs ao compartilhamento de dados com a Meta". Os eventos pendentes dele são cancelados e ele sai dos públicos na próxima sincronização.',
+              "Todas as alterações de configuração, testes, reenvios e sincronizações ficam registradas no log de auditoria.",
+            ]}
+          />
+        </div>
       </div>
     ),
   },

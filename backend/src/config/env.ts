@@ -21,5 +21,7 @@ export const env = {
   evolutionApiKey: process.env.EVOLUTION_API_KEY ?? "",
   evolutionInstanceName: process.env.EVOLUTION_INSTANCE_NAME ?? "",
   appBaseUrl: process.env.APP_BASE_URL ?? "",
+  // Versao da Graph API da Meta usada pela integracao Meta Ads (Conversions API / Publicos)
+  metaGraphApiVersion: process.env.META_GRAPH_API_VERSION ?? "v27.0",
   corsOrigin: (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(",").map((s) => s.trim()),
 };

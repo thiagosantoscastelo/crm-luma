@@ -9,6 +9,7 @@ import { transcribeAudio } from "../../services/transcription";
 import { findOrCreateOpenConversation } from "../../services/conversationHelper";
 import { publishEvent } from "../../services/eventBus";
 import { MessageType } from "@prisma/client";
+import { trackLeadCreated } from "../../services/metaAds";
 
 export const evolutionWebhookRouter = Router();
 
@@ -95,6 +96,7 @@ async function handleInboundMessage(instanceName: string | undefined, data: Evol
     client = await prisma.client.create({
       data: { name: data.pushName || phone, phone },
     });
+    trackLeadCreated(client.id, client.createdAt);
   }
 
   const { conversation, wasCreated: isNewConversation } = await findOrCreateOpenConversation(

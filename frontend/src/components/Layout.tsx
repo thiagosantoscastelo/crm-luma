@@ -17,6 +17,7 @@ import {
   BookOpen,
   Package,
   Menu,
+  Megaphone,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLiveEvents } from "../hooks/useLiveEvents";
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { to: "/cobranca", label: "Cobrança", icon: Receipt },
   { to: "/documentacao", label: "Documentação", icon: BookOpen },
   { to: "/usuarios", label: "Usuários", icon: UserCog, adminOnly: true },
+  { to: "/meta-ads", label: "Meta Ads", icon: Megaphone, adminOnly: true },
   { to: "/configuracoes", label: "Configurações", icon: Settings, adminOnly: true },
 ];
 

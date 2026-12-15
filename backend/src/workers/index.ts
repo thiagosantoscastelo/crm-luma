@@ -3,6 +3,7 @@ import { scheduleRepeatableJobs } from "./queues";
 import "./followUpWorker";
 import "./scheduledMessageWorker";
 import "./billingReminderWorker";
+import "./metaAdsWorker";
 
 scheduleRepeatableJobs()
   .then(() => logger.info("Jobs recorrentes agendados (follow-ups, mensagens agendadas, lembretes de cobranca)"))

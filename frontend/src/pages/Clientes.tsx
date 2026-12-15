@@ -613,6 +613,7 @@ function ClientDetail({
       document: form.get("document") || null,
       funnelStageId: form.get("funnelStageId") || null,
       assignedUserId: form.get("assignedUserId") || null,
+      metaOptOut: form.get("metaOptOut") === "on",
     });
   }
 
@@ -643,6 +644,10 @@ function ClientDetail({
                 </option>
               ))}
             </Select>
+            <label className="col-span-2 flex items-center gap-2 text-sm text-ink-700">
+              <input type="checkbox" name="metaOptOut" defaultChecked={Boolean(fresh?.metaOptOut)} />
+              Cliente se opôs ao compartilhamento de dados com a Meta (LGPD): não enviar eventos nem incluir em públicos
+            </label>
             <div className="col-span-2 flex gap-2">
               <Button type="submit" loading={updateClientMutation.isPending}>
                 <Check size={14} />

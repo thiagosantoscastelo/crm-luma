@@ -8,6 +8,7 @@ import { AppError } from "../../middlewares/errorHandler";
 import { runAutomationsForEvent } from "../../services/automationEngine";
 import { logAudit } from "../../services/auditLog";
 import { parseCsv, toCsv } from "../../services/csv";
+import { applyClientOptOut, trackFunnelStageChanged, trackLeadCreated } from "../../services/metaAds";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
@@ -23,6 +24,7 @@ const clientSchema = z.object({
   customFields: z.record(z.any()).optional(),
   funnelStageId: z.string().optional().nullable(),
   assignedUserId: z.string().optional().nullable(),
+  metaOptOut: z.boolean().optional(),
 });
 
 const CLIENT_INCLUDE = {
@@ -232,6 +234,7 @@ clientsRouter.post("/bulk-stage", async (req, res) => {
   const { ids, funnelStageId } = z.object({ ids: z.array(z.string()).min(1), funnelStageId: z.string() }).parse(req.body);
   const result = await prisma.client.updateMany({ where: { id: { in: ids } }, data: { funnelStageId } });
   await logAudit(req.user!.sub, "bulk_stage_change", "Client", null, { count: result.count, funnelStageId });
+  trackFunnelStageChanged(ids, funnelStageId);
   res.json({ updated: result.count });
 });
 
@@ -258,16 +261,30 @@ clientsRouter.post("/", async (req, res) => {
     include: CLIENT_INCLUDE,
   });
   await logAudit(req.user!.sub, "create", "Client", client.id, { name: client.name });
+  trackLeadCreated(client.id, client.createdAt);
   res.status(201).json(serializeClient(client));
 });
 
 clientsRouter.put("/:id", async (req, res) => {
   const data = clientSchema.partial().parse(req.body);
+  const before = await prisma.client.findUnique({ where: { id: req.params.id }, select: { funnelStageId: true, metaOptOut: true } });
+  if (!before) throw new AppError("Cliente nao encontrado", 404);
+  const optOutChanged = data.metaOptOut !== undefined && data.metaOptOut !== before.metaOptOut;
+
   const client = await prisma.client.update({
     where: { id: req.params.id },
-    data: data as Prisma.ClientUncheckedUpdateInput,
+    data: {
+      ...(data as Prisma.ClientUncheckedUpdateInput),
+      ...(optOutChanged ? { metaOptOutAt: data.metaOptOut ? new Date() : null } : {}),
+    },
     include: CLIENT_INCLUDE,
   });
+
+  if (optOutChanged) {
+    await logAudit(req.user!.sub, data.metaOptOut ? "meta_opt_out" : "meta_opt_in", "Client", client.id);
+    if (data.metaOptOut) await applyClientOptOut(client.id);
+  }
+  if (data.funnelStageId && data.funnelStageId !== before.funnelStageId) trackFunnelStageChanged([client.id], data.funnelStageId);
   res.json(serializeClient(client));
 });
 
@@ -287,6 +304,7 @@ clientsRouter.put("/:id/funnel-stage", async (req, res) => {
 
   await logAudit(req.user!.sub, "funnel_stage_changed", "Client", client.id, { funnelStageId });
   await runAutomationsForEvent({ trigger: "funnel_stage_changed", clientId: client.id, funnelStageId });
+  trackFunnelStageChanged([client.id], funnelStageId);
 
   res.json(serializeClient(client));
 });
