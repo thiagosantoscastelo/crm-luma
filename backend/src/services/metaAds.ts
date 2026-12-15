@@ -302,31 +302,27 @@ export async function testMetaConnection() {
     ok = false;
     checks.push("Informe o ID do Pixel/Dataset e o token de acesso.");
   } else {
-    try {
-      const pixel = await axios.get(graphUrl(integration.pixelId), {
-        params: { fields: "id,name", access_token: token },
-        timeout: 15000,
+    // O token gerado no Gerenciador de Eventos so pode ENVIAR eventos (ler o pixel da "Missing Permission"),
+    // entao a validacao e feita enviando um evento com o codigo de teste, que nao afeta as campanhas.
+    if (!integration.testEventCode) {
+      ok = false;
+      checks.push("Informe o codigo de evento de teste (Gerenciador de Eventos > Testar eventos) para validar a conexao sem afetar as campanhas.");
+    } else try {
+      const event = buildServerEvent({
+        kind: "LEAD",
+        eventId: `teste-${crypto.randomUUID()}`,
+        eventName: "Lead",
+        occurredAt: new Date(),
+        client: { id: "teste-integracao", name: "Teste Integracao", phone: "5500000000000", email: "teste@lumabeneficios.com.br" },
       });
-      checks.push(`Pixel/Dataset conectado: ${pixel.data?.name ?? pixel.data?.id}.`);
-
-      if (integration.testEventCode) {
-        const now = new Date();
-        const event = buildServerEvent({
-          kind: "LEAD",
-          eventId: `teste-${crypto.randomUUID()}`,
-          eventName: "Lead",
-          occurredAt: now,
-          client: { id: "teste-integracao", name: "Teste Integracao", phone: "5500000000000", email: "teste@lumabeneficios.com.br" },
-        });
-        await axios.post(
-          graphUrl(`${integration.pixelId}/events`),
-          { data: [event], test_event_code: integration.testEventCode },
-          { params: { access_token: token }, timeout: 20000 }
-        );
-        checks.push(`Evento de teste "Lead" enviado com o codigo ${integration.testEventCode}: confira em Gerenciador de Eventos > Eventos de teste.`);
-      } else {
-        checks.push("Sem codigo de teste: nenhum evento de teste foi enviado.");
-      }
+      const response = await axios.post(
+        graphUrl(`${integration.pixelId}/events`),
+        { data: [event], test_event_code: integration.testEventCode },
+        { params: { access_token: token }, timeout: 20000 }
+      );
+      checks.push(
+        `Conversions API conectada: a Meta aceitou ${response.data?.events_received ?? 1} evento de teste "Lead" (codigo ${integration.testEventCode}). Confira em Gerenciador de Eventos > Testar eventos.`
+      );
     } catch (err) {
       ok = false;
       checks.push(`Conversions API: ${parseGraphError(err).message}`);
