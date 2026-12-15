@@ -18,7 +18,10 @@ import {
   Package,
   Menu,
   Megaphone,
+  Wand2,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useLiveEvents } from "../hooks/useLiveEvents";
 import { NotificationBell } from "./NotificationBell";
@@ -36,6 +39,7 @@ const NAV_ITEMS = [
   { to: "/cobranca", label: "Cobrança", icon: Receipt },
   { to: "/documentacao", label: "Documentação", icon: BookOpen },
   { to: "/usuarios", label: "Usuários", icon: UserCog, adminOnly: true },
+  { to: "/social-ai", label: "LUMA SOCIAL AI", icon: Wand2, adminOnly: true },
   { to: "/meta-ads", label: "Meta Ads", icon: Megaphone, adminOnly: true },
   { to: "/configuracoes", label: "Configurações", icon: Settings, adminOnly: true },
 ];
@@ -44,6 +48,13 @@ export function Layout() {
   const { user, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   useLiveEvents();
+  // Contador de publicacoes aguardando aprovacao (LUMA SOCIAL AI)
+  const { data: socialPending } = useQuery({
+    queryKey: ["social-ai", "pending-count"],
+    queryFn: async () => (await api.get<{ count: number }>("/social-ai/pending-count")).data.count,
+    enabled: user?.role === "ADMIN",
+    refetchInterval: 60000,
+  });
 
   return (
     <div className="flex h-screen overflow-hidden bg-ink-50">
@@ -84,6 +95,9 @@ export function Layout() {
             >
               <item.icon size={18} strokeWidth={2} />
               {item.label}
+              {item.to === "/social-ai" && !!socialPending && (
+                <span className="ml-auto rounded-full bg-gold-500 px-1.5 text-[11px] font-semibold text-ink-950">{socialPending}</span>
+              )}
             </NavLink>
           ))}
         </nav>

@@ -97,6 +97,17 @@ function toOpenAIContent(content: string | ContentPart[]) {
   );
 }
 
+// Modelos Claude recentes mudaram o contrato da API:
+// - Opus 5.5, Sonnet 5.5, Fable/Mythos 5.1+ retornam 400 para tool_choice forcado ("tool"/"any");
+// - Opus 4.7+, Sonnet 5+, Haiku 5+, Fable e Mythos retornam 400 para temperature.
+// Modelos antigos (ex.: Sonnet 4.6, Haiku 4.5) continuam com o comportamento original.
+export function anthropicModelOptions(model: string): { forcedToolChoice: boolean; temperature: boolean } {
+  const m = model.toLowerCase();
+  const noForcedTool = /claude-(opus|sonnet)-(5-[5-9]|[6-9])|claude-(fable|mythos)-(5-[1-9]|[6-9])/.test(m);
+  const noTemperature = /claude-(fable|mythos)|claude-opus-(4-[7-9]|[5-9])|claude-sonnet-[5-9]|claude-haiku-[5-9]/.test(m);
+  return { forcedToolChoice: !noForcedTool, temperature: !noTemperature };
+}
+
 function toAnthropicContent(content: string | ContentPart[]) {
   if (typeof content === "string") return content;
   return content.map((part) =>
@@ -174,16 +185,18 @@ async function callAnthropic(
   systemPrompt: string,
   tool: ReturnType<typeof buildResponderTool>
 ): Promise<AIReplyResult | null> {
+  const options = anthropicModelOptions(settings.model);
   const response = await axios.post(
     "https://api.anthropic.com/v1/messages",
     {
       model: settings.model,
-      system: systemPrompt,
+      // Sem tool_choice forcado, a instrucao no system prompt garante o uso da ferramenta
+      system: options.forcedToolChoice ? systemPrompt : `${systemPrompt}\n\nResponda SEMPRE chamando a ferramenta "${tool.name}".`,
       max_tokens: settings.maxTokens,
-      temperature: Number(settings.temperature),
+      ...(options.temperature ? { temperature: Number(settings.temperature) } : {}),
       messages: history.map((m) => ({ role: m.role, content: toAnthropicContent(m.content) })),
       tools: [{ name: tool.name, description: tool.description, input_schema: tool.parameters }],
-      tool_choice: { type: "tool", name: tool.name },
+      tool_choice: options.forcedToolChoice ? { type: "tool", name: tool.name } : { type: "auto" },
     },
     {
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
@@ -191,6 +204,10 @@ async function callAnthropic(
     }
   );
 
+  if (response.data?.stop_reason === "refusal") {
+    logger.warn({ model: settings.model }, "IA recusou responder (stop_reason refusal)");
+    return null;
+  }
   const blocks = response.data?.content ?? [];
   const toolUse = blocks.find((b: { type: string }) => b.type === "tool_use");
   if (toolUse?.input) {
@@ -199,6 +216,7 @@ async function callAnthropic(
   }
   // Fallback: nenhum tool_use no retorno, usa os blocks de texto.
   const text = blocks
+    .filter((b: { type: string }) => b.type === "text")
     .map((b: { type: string; text?: string }) => b.text ?? "")
     .join("")
     .trim();

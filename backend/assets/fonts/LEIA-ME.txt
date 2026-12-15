@@ -1,0 +1,2 @@
+Coloque aqui os arquivos .ttf da fonte oficial da marca (ex.: Sora-Regular.ttf, Sora-Bold.ttf).
+Eles sao instalados na imagem Docker e usados nas artes do LUMA SOCIAL AI.

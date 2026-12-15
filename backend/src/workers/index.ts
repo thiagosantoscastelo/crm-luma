@@ -4,6 +4,7 @@ import "./followUpWorker";
 import "./scheduledMessageWorker";
 import "./billingReminderWorker";
 import "./metaAdsWorker";
+import "./socialAiWorker";
 
 scheduleRepeatableJobs()
   .then(() => logger.info("Jobs recorrentes agendados (follow-ups, mensagens agendadas, lembretes de cobranca)"))

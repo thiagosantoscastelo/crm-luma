@@ -5,6 +5,8 @@ export const followUpQueue = new Queue("follow-ups", { connection: redisConnecti
 export const scheduledMessageQueue = new Queue("scheduled-messages", { connection: redisConnection });
 export const billingReminderQueue = new Queue("billing-reminders", { connection: redisConnection });
 export const metaAdsQueue = new Queue("meta-ads", { connection: redisConnection });
+// LUMA SOCIAL AI: rotina diaria, criacao de pecas, publicacao (somente apos aprovacao) e metricas
+export const socialAiQueue = new Queue("social-ai", { connection: redisConnection });
 
 export async function scheduleRepeatableJobs() {
   await followUpQueue.add(
@@ -31,4 +33,9 @@ export async function scheduleRepeatableJobs() {
     {},
     { repeat: { pattern: "*/15 * * * *" }, jobId: "meta-ads-sweep" }
   );
+
+  // LUMA SOCIAL AI: verificacao horaria — a rotina diaria roda na hora configurada (fuso da empresa)
+  await socialAiQueue.add("tick", {}, { repeat: { pattern: "5 * * * *" }, jobId: "social-ai-tick" });
+  // Recupera publicacoes aprovadas cujo job se perdeu e destrava publicacoes interrompidas
+  await socialAiQueue.add("sweep", {}, { repeat: { pattern: "*/5 * * * *" }, jobId: "social-ai-sweep" });
 }

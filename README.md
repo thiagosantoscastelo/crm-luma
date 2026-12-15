@@ -77,6 +77,27 @@ Ele processa eventos de mensagem recebida (`messages.upsert`), atualização de 
 
 **Configuração automática por instância**: ao cadastrar uma instância em Configurações → WhatsApp → "Instâncias por módulo", o backend chama a Evolution API (`POST /webhook/set/:instance`) para apontar o webhook dela pra essa URL automaticamente — sem isso, mensagens dessa instância nunca chegam ao sistema. Se isso falhar (ou a instância reconectar e "esquecer" a configuração), use o botão "Configurar webhook" no card da instância (ou, para a instância padrão via `.env`, o mesmo botão na aba WhatsApp) para reconfigurar manualmente.
 
+## LUMA SOCIAL AI (agente de marketing)
+
+Área exclusiva para administradores em **LUMA SOCIAL AI** no menu. O agente pesquisa, planeja, cria e pede aprovação todos os dias. **Nada é publicado sem aprovação expressa de um administrador no painel** — silêncio, ausência de resposta ou respostas pelo WhatsApp nunca publicam.
+
+### Fluxo diário (fila `social-ai`, no `worker`)
+
+1. **Pesquisa** — datas comemorativas (lista interna), dúvidas reais dos clientes (mensagens recebidas no CRM, anonimizadas) e pesquisa web nativa do provedor de IA (OpenAI ou Anthropic). Só ficam itens com URL retornada pela ferramenta de busca; o resto é descartado.
+2. **Calendário** — mantém os próximos N dias com uma pauta por dia, alternando funeral/pet, sem repetir pilar ou assunto, com limite de ofertas por semana (regras em `services/social/editorial.ts`, cobertas por testes). Pautas ainda não produzidas e não tocadas por humanos são revistas a cada rodada.
+3. **Criação** — legenda, CTA, hashtags, textos da arte, justificativa e roteiro (Reels). Uma segunda chamada revisa ortografia e aponta afirmações sem fonte, preços fora do catálogo de Serviços, depoimentos inventados etc. A imagem de fundo é gerada **sem texto** (OpenAI Images, chave auxiliar) e o texto revisado é aplicado com as cores/fonte/logo da marca.
+4. **Aprovação** — a peça fica em "Aguardando aprovação" e o aprovador recebe aviso por WhatsApp com prévia e link. No painel: **Aprovar e publicar** (com confirmação expressa), **Solicitar alterações** (o agente refaz e submete de novo) ou **Reprovar**.
+5. **Publicação** — job agendado para o horário aprovado. Antes de chamar a Meta, `approvalGate.ts` confere de novo: status aprovado, aprovador registrado e **versão aprovada = versão atual** (qualquer edição exige nova aprovação). Publicação idempotente por conta/versão, com recuperação de tentativas interrompidas, bloqueio de conteúdo idêntico e novas tentativas para erros temporários.
+
+### Configuração
+
+- **IA**: usa as IAs de Configurações → IA (escolha qual no LUMA SOCIAL AI → Configurações). Para imagens, cadastre a chave OpenAI auxiliar.
+- **Contas**: LUMA SOCIAL AI → Configurações → Contas oficiais. Cole um token de acesso da Meta (de preferência com App ID + App Secret, para obter token de Página sem expiração). Permissões: `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`. O Instagram precisa ser profissional e vinculado à Página.
+- **`APP_BASE_URL`** precisa ser **https público**: a Meta baixa as artes de `{APP_BASE_URL}/uploads/...`. Se houver proxy reverso na frente do backend, libere uploads de até 300 MB (vídeos de Reels).
+- **`PANEL_URL`** (opcional): URL do frontend usada no link do aviso de aprovação.
+- **Fontes**: a imagem Docker instala DejaVu; para a fonte oficial, coloque os `.ttf` em `backend/assets/fonts/` e informe o nome da fonte nas Configurações.
+- **Reels**: o agente cria roteiro e capa; a equipe grava e anexa o vídeo antes de aprovar.
+
 ## Deploy (Docker Compose na VPS)
 
 ```bash

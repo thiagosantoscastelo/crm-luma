@@ -26,6 +26,7 @@ import { servicesRouter } from "./modules/services/services.routes";
 import { knowledgeRouter } from "./modules/knowledge/knowledge.routes";
 import { aiFilesRouter } from "./modules/ai-files/aiFiles.routes";
 import { metaAdsRouter } from "./modules/meta-ads/metaAds.routes";
+import { socialAiRouter } from "./modules/social-ai/socialAi.routes";
 
 export const app = express();
 
@@ -56,6 +57,7 @@ app.use("/services", servicesRouter);
 app.use("/knowledge", knowledgeRouter);
 app.use("/ai-files", aiFilesRouter);
 app.use("/meta-ads", metaAdsRouter);
+app.use("/social-ai", socialAiRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
