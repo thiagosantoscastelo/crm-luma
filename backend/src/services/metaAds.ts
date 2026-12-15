@@ -144,13 +144,35 @@ export function trackLeadCreated(clientId: string, createdAt: Date = new Date())
   safely("lead", () => enqueueMetaEvent({ kind: "LEAD", clientId, reference: "lead", occurredAt: createdAt }));
 }
 
+// Etapas do funil: "lead qualificado" e "plano contratado" (ex.: Cliente Ativo) sao configuraveis.
+// A contratacao leva valor e plano do vinculo ATIVO mais recente do cliente, quando existir.
 export function trackFunnelStageChanged(clientIds: string[], funnelStageId: string | null | undefined) {
   if (!funnelStageId || clientIds.length === 0) return;
-  safely("lead qualificado", async () => {
+  safely("etapa do funil", async () => {
     const integration = await getMetaIntegration();
-    if (integration.qualifiedStageId !== funnelStageId) return;
+    if (!integration.enabled) return;
     for (const clientId of clientIds) {
-      await enqueueMetaEvent({ kind: "QUALIFIED_LEAD", clientId, reference: `stage:${funnelStageId}` }, integration);
+      if (integration.qualifiedStageId === funnelStageId) {
+        await enqueueMetaEvent({ kind: "QUALIFIED_LEAD", clientId, reference: `stage:${funnelStageId}` }, integration);
+      }
+      if (integration.contractedStageId === funnelStageId) {
+        const subscription = await prisma.clientService.findFirst({
+          where: { clientId, status: "ATIVO" },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, serviceId: true, value: true },
+        });
+        await enqueueMetaEvent(
+          {
+            kind: "PLAN_CONTRACTED",
+            clientId,
+            reference: `stage:${funnelStageId}`,
+            clientServiceId: subscription?.id ?? null,
+            serviceId: subscription?.serviceId ?? null,
+            value: subscription?.value ?? null,
+          },
+          integration
+        );
+      }
     }
   });
 }
@@ -171,7 +193,8 @@ export function trackSubscriptionChange(before: SubscriptionSnapshot | null, aft
     if (!integration.enabled) return;
     const base = { clientId: after.clientId, clientServiceId: after.id, serviceId: after.serviceId, value: after.value };
 
-    if (after.status === "ATIVO" && before?.status !== "ATIVO") {
+    // Com uma etapa de contratacao configurada (ex.: Cliente Ativo), a conversao sai so pela etapa do funil.
+    if (!integration.contractedStageId && after.status === "ATIVO" && before?.status !== "ATIVO") {
       await enqueueMetaEvent({ ...base, kind: "PLAN_CONTRACTED", reference: `contract:${after.id}` }, integration);
     }
 

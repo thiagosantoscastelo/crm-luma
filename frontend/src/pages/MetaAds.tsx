@@ -17,6 +17,7 @@ interface MetaSettings {
   testMode: boolean;
   adAccountId: string | null;
   qualifiedStageId: string | null;
+  contractedStageId: string | null;
   enabledEvents: EventKind[];
   audiencesEnabled: boolean;
   legalBasisNote: string | null;
@@ -448,6 +449,7 @@ function SettingsForm({
       testEventCode: text("testEventCode"),
       adAccountId: text("adAccountId"),
       qualifiedStageId: text("qualifiedStageId") || null,
+      contractedStageId: text("contractedStageId") || null,
       legalBasisNote: text("legalBasisNote"),
       ...(text("accessToken") ? { accessToken: text("accessToken") } : {}),
     });
@@ -486,6 +488,18 @@ function SettingsForm({
           <div className="flex items-end gap-3 pb-2 text-sm text-ink-700">
             <Switch checked={testMode} onChange={() => setTestMode(!testMode)} />
             <span>Ambiente de teste (envia com o código de teste; os eventos aparecem só em “Eventos de teste”)</span>
+          </div>
+          <div>
+            <Label>Etapa do funil que significa “Plano contratado”</Label>
+            <Select name="contractedStageId" defaultValue={settings.contractedStageId ?? ""}>
+              <option value="">Nenhuma (usar o vínculo do plano como Ativo)</option>
+              {stages.map((stage) => (
+                <option key={stage.id} value={stage.id}>
+                  {stage.name}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-ink-500">Com uma etapa escolhida, a conversão é enviada só quando o cliente entra nela.</p>
           </div>
           <div>
             <Label>Etapa do funil que significa “Lead qualificado”</Label>

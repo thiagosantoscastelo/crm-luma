@@ -591,6 +591,7 @@ model MetaIntegration {
   testMode             Boolean   @default(true) @map("test_mode")
   adAccountId          String?   @map("ad_account_id")
   qualifiedStageId     String?   @map("qualified_stage_id")
+  contractedStageId    String?   @map("contracted_stage_id")
   enabledEvents        String[]  @default(["PLAN_CONTRACTED"]) @map("enabled_events")
   audiencesEnabled     Boolean   @default(false) @map("audiences_enabled")
   legalBasisNote       String?   @map("legal_basis_note") @db.Text

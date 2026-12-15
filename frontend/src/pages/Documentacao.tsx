@@ -459,7 +459,7 @@ const SECTIONS: Section[] = [
             items={[
               "Lead recebido (Lead): cliente novo criado pelo WhatsApp ou cadastrado manualmente. Importações de planilha não geram evento.",
               "Lead qualificado (LeadQualificado): cliente movido para a etapa do funil configurada.",
-              "Plano contratado (Subscribe): plano vinculado ao cliente com status Ativo, com o valor do plano em BRL, o nome e a categoria do plano.",
+              "Plano contratado (Subscribe): cliente movido para a etapa do funil escolhida em \"Plano contratado\" (ex.: Cliente Ativo), levando valor (BRL), nome e categoria do plano ativo do cliente. Sem etapa escolhida, dispara quando um plano é vinculado com status Ativo.",
               "Pagamento confirmado (Purchase): data de pagamento preenchida ou alterada no plano do cliente.",
               "Cancelamento (CancelamentoPlano): plano mudou para Cancelado.",
             ]}
