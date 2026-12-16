@@ -148,7 +148,8 @@ ${await servicesCatalog()}`;
         segment: s.segment as SocialSegment,
         pillar: s.pillar,
         format: s.format,
-        networks,
+        // Stories vao sempre para os Stories do Instagram e da Pagina do Facebook
+        networks: s.format === "STORY" ? [SocialNetwork.INSTAGRAM, SocialNetwork.FACEBOOK] : networks,
         topic: s.topic,
         angle: s.angle,
         rationale: s.rationale,
