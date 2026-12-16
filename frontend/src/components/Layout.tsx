@@ -71,7 +71,7 @@ export function Layout() {
       >
         <div className="flex flex-col items-center px-6 pb-4 pt-5">
           <img src="/logo.png" alt="Luma Benefícios" className="h-20 w-auto" />
-          <p className="mt-1 text-xs text-ink-300">CRM Conversacional</p>
+          <p className="mt-1 text-xs text-ink-300">CRM</p>
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
