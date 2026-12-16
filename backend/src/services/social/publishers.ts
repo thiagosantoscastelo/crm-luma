@@ -51,6 +51,14 @@ export interface SocialPublisher {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Story de Pagina do Facebook: somente a arte gerada pela IA (foto nao publicada + photo_stories).
+async function publishFacebookStory(page: string, token: string, image?: PublishMedia): Promise<PublishResult> {
+  if (!image) throw new Error("Story sem a imagem gerada pela IA");
+  const photo = await graphPost<{ id: string }>(`${page}/photos`, token, { url: image.url, published: false });
+  const story = await graphPost<{ success?: boolean; post_id?: string }>(`${page}/photo_stories`, token, { photo_id: photo.id });
+  return { externalId: story.post_id ?? photo.id, permalink: null };
+}
 const normCaption = (c: string) => c.replace(/\s+/g, " ").trim().slice(0, 120);
 
 // ------------------------------------------------------------
@@ -111,7 +119,9 @@ export const instagramPublisher: SocialPublisher = {
         if (!video) throw new Error("Reels sem vídeo");
         body = { media_type: "REELS", video_url: video.url, caption: ctx.caption, share_to_feed: true, ...(ctx.coverUrl ? { cover_url: ctx.coverUrl } : {}) };
       } else if (ctx.format === "STORY") {
-        body = video ? { media_type: "STORIES", video_url: video.url } : { media_type: "STORIES", image_url: images[0]?.url };
+        // Story: somente a arte vertical gerada pela IA
+        if (!images[0]) throw new Error("Story sem a imagem gerada pela IA");
+        body = { media_type: "STORIES", image_url: images[0].url };
       } else {
         if (!images[0]) throw new Error("Sem imagem para publicar");
         body = { image_url: images[0].url, caption: ctx.caption };
@@ -120,7 +130,7 @@ export const instagramPublisher: SocialPublisher = {
       const container = await graphPost<{ id: string }>(`${ig}/media`, ctx.token, body);
       creationId = container.id;
       await ctx.saveContainer(creationId);
-      await waitContainer(creationId, ctx.token, ctx.format === "REELS" || ctx.media.some((m) => m.kind === "VIDEO") ? 10 * 60_000 : 120_000);
+      await waitContainer(creationId, ctx.token, ctx.format === "REELS" || (ctx.format !== "STORY" && ctx.media.some((m) => m.kind === "VIDEO")) ? 10 * 60_000 : 120_000);
     }
 
     const published = await graphPost<{ id: string }>(`${ig}/media_publish`, ctx.token, { creation_id: creationId });
@@ -139,7 +149,7 @@ export const instagramPublisher: SocialPublisher = {
     return hit ? { externalId: hit.id, permalink: hit.permalink ?? null } : null;
   },
 
-  async insights(externalId, token, format) {
+  async insights(externalId, token, format): Promise<Record<string, number>> {
     const metrics =
       format === "REELS"
         ? ["reach", "likes", "comments", "saved", "shares", "views", "total_interactions"]
@@ -174,9 +184,8 @@ export const instagramPublisher: SocialPublisher = {
 export const facebookPublisher: SocialPublisher = {
   network: "FACEBOOK",
 
-  unsupportedReason(format) {
-    if (format === "STORY") return "Stories de Página não são publicados por esta integração";
-    return null;
+  unsupportedReason() {
+    return null; // feed, carrossel, video e Stories de Pagina
   },
 
   async publish(ctx) {
@@ -185,6 +194,7 @@ export const facebookPublisher: SocialPublisher = {
     const video = ctx.media.find((m) => m.kind === "VIDEO");
     await ctx.saveContainer(`attempt:${Date.now()}`); // marca tentativa iniciada (para recuperacao)
 
+    if (ctx.format === "STORY") return publishFacebookStory(page, ctx.token, images[0]);
     if (video) {
       const res = await graphPost<{ id: string }>(`${page}/videos`, ctx.token, { file_url: video.url, description: ctx.caption });
       return { externalId: res.id, permalink: `https://www.facebook.com/${res.id}` };
@@ -207,6 +217,7 @@ export const facebookPublisher: SocialPublisher = {
   },
 
   async findExisting(ctx, since) {
+    if (ctx.format === "STORY") return null; // stories nao tem legenda para comparar
     const list = await graphGet<{ data: Array<{ id: string; message?: string; permalink_url?: string; created_time: string }> }>(`${ctx.externalId}/posts`, ctx.token, {
       fields: "id,message,permalink_url,created_time",
       limit: 10,
@@ -216,7 +227,8 @@ export const facebookPublisher: SocialPublisher = {
     return hit ? { externalId: hit.id, permalink: hit.permalink_url ?? null } : null;
   },
 
-  async insights(externalId, token) {
+  async insights(externalId, token, format): Promise<Record<string, number>> {
+    if (format === "STORY") return {}; // Stories de Pagina nao expoem reacoes/comentarios por esta consulta
     const d = await graphGet<any>(externalId, token, { fields: "reactions.summary(true).limit(0),comments.summary(true).limit(0),shares" });
     return { likes: d.reactions?.summary?.total_count ?? 0, comments: d.comments?.summary?.total_count ?? 0, shares: d.shares?.count ?? 0 };
   },

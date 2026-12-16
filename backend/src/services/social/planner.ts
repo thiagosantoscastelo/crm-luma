@@ -83,7 +83,11 @@ export async function updateEditorialCalendar(): Promise<{ created: number; repl
 PILARES DISPONÍVEIS (use a chave):
 ${pillarsDescription()}
 
-FORMATOS HABILITADOS: ${enabledFormats.join(", ")} (priorize os de maior alcance — Reels e carrosséis — mas varie; Reels exigem que a equipe grave/envie o vídeo, então use no máximo 2 por semana).
+FORMATOS HABILITADOS: ${enabledFormats.join(", ")} (${
+    enabledFormats.includes("STORY")
+      ? "priorize STORY — arte vertical 9:16 publicada nos Stories do Instagram e do Facebook, sem precisar gravar vídeo — e varie com carrosséis e feed"
+      : "priorize os de maior alcance, como carrosséis, e varie"
+  }${enabledFormats.includes("REELS") ? "; Reels exigem que a equipe grave/envie o vídeo, então use no máximo 2 por semana" : ""}).
 
 REGRAS DE MIX
 - Alterne FUNERAL e PET de forma estratégica (nunca 3 dias seguidos do mesmo segmento); INSTITUCIONAL ocasionalmente.
