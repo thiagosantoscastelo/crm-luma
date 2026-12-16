@@ -23,5 +23,10 @@ export const env = {
   appBaseUrl: process.env.APP_BASE_URL ?? "",
   // Versao da Graph API da Meta usada pela integracao Meta Ads (Conversions API / Publicos)
   metaGraphApiVersion: process.env.META_GRAPH_API_VERSION ?? "v27.0",
+  // Numero(s) de WhatsApp que recebem o aviso de nova adesao a plano, separados por virgula (opcional)
+  signupAlertPhones: (process.env.SIGNUP_ALERT_PHONE ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
   corsOrigin: (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(",").map((s) => s.trim()),
 };
