@@ -5,6 +5,7 @@ import { authenticate } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import { logAudit } from "../../services/auditLog";
 import { trackSubscriptionChange } from "../../services/metaAds";
+import { notifyPlanSignup } from "../../services/signupAlert";
 
 export const servicesRouter = Router();
 servicesRouter.use(authenticate);
@@ -96,6 +97,7 @@ servicesRouter.post("/subscriptions", async (req, res) => {
 
   const subscription = await prisma.clientService.create({ data, include: SUBSCRIPTION_INCLUDE });
   trackSubscriptionChange(null, subscription);
+  notifyPlanSignup(null, subscription);
   await logAudit(req.user!.sub, "create", "ClientService", subscription.id, {
     clientId: data.clientId,
     serviceId: data.serviceId,
@@ -113,6 +115,7 @@ servicesRouter.put("/subscriptions/:id", async (req, res) => {
     include: SUBSCRIPTION_INCLUDE,
   });
   trackSubscriptionChange(before, subscription);
+  notifyPlanSignup(before, subscription);
   res.json(subscription);
 });
 

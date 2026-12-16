@@ -98,6 +98,25 @@ Ele processa eventos de mensagem recebida (`messages.upsert`), atualização de 
 - **Fontes**: a imagem Docker instala DejaVu; para a fonte oficial, coloque os `.ttf` em `backend/assets/fonts/` e informe o nome da fonte nas Configurações.
 - **Reels**: o agente cria roteiro e capa; a equipe grava e anexa o vídeo antes de aprovar.
 
+## Conector do Claude (MCP) e aviso de adesão
+
+O backend expõe um servidor MCP em `{APP_BASE_URL}/mcp`, para o Claude trabalhar como closer de vendas no CRM: ler as conversas da IA, mover leads no funil, colocar quem parou de responder em follow-up e acompanhar adesões. O acesso é por login OAuth com um **usuário do próprio CRM**: a senha é digitada na tela do CRM, nunca no chat.
+
+Ferramentas: `listar_etapas_funil`, `buscar_clientes`, `listar_conversas`, `ler_conversa`, `leads_sem_resposta`, `listar_followups`, `mover_lead_etapa`, `colocar_em_followup` (envia o 1º passo do follow-up pelo WhatsApp) e `adesoes_recentes`. Nenhuma ferramenta apaga dados, envia mensagem livre ou mexe em configurações. Toda mudança fica no histórico (audit log) com `via: claude_mcp`.
+
+### Como ligar
+
+1. Atualize a VPS com esta versão (`git pull`, `docker compose build`, `docker compose up -d`). Não há migração de banco.
+2. No painel, em **Usuários**, crie um usuário só para o Claude (ex.: `claude@lumabeneficios.com.br`), com papel **Atendente** e uma senha forte.
+3. No Claude, em **Configurações → Conectores → Adicionar conector personalizado**, informe o endereço `{APP_BASE_URL}/mcp` (o mesmo `APP_BASE_URL` do `.env`, em https).
+4. Ao conectar, abre a tela de login do CRM: entre com o usuário do Claude.
+
+Para cortar o acesso: desative o usuário do Claude ou troque a senha dele (isso derruba a conexão na hora).
+
+### Aviso de adesão por WhatsApp
+
+Com `SIGNUP_ALERT_PHONE` preenchido no `backend/.env` (um ou mais números com DDI e DDD, separados por vírgula), o CRM manda uma mensagem pela instância de **Atendimento** sempre que um vínculo cliente ↔ plano passa a **ATIVO** (cadastro novo já ativo, ou alteração para ativo).
+
 ## Deploy (Docker Compose na VPS)
 
 ```bash
