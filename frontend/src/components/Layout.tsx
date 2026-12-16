@@ -12,7 +12,6 @@ import {
   UserCog,
   Receipt,
   Settings,
-  Sparkles,
   LogOut,
   BookOpen,
   Package,
@@ -70,14 +69,9 @@ export function Layout() {
           sidebarOpen ? "translate-x-0" : ""
         }`}
       >
-        <div className="flex items-center gap-2 px-6 py-6">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gold-500 text-ink-950">
-            <Sparkles size={18} strokeWidth={2.5} />
-          </div>
-          <div>
-            <p className="text-sm font-semibold leading-tight tracking-wide">Luma Benefícios</p>
-            <p className="text-xs text-ink-300">CRM Conversacional</p>
-          </div>
+        <div className="flex flex-col items-center px-6 pb-4 pt-5">
+          <img src="/logo.png" alt="Luma Benefícios" className="h-20 w-auto" />
+          <p className="mt-1 text-xs text-ink-300">CRM Conversacional</p>
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">

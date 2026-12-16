@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { Sparkles, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 export function Login() {
@@ -28,12 +28,7 @@ export function Login() {
   return (
     <div className="flex min-h-screen">
       <div className="hidden flex-1 flex-col justify-between bg-ink-950 p-12 text-ink-50 lg:flex">
-        <div className="flex items-center gap-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-gold-500 text-ink-950">
-            <Sparkles size={20} strokeWidth={2.5} />
-          </div>
-          <span className="text-lg font-semibold tracking-wide">Luma Benefícios</span>
-        </div>
+        <img src="/logo.png" alt="Luma Benefícios" className="h-28 w-auto self-start" />
         <div>
           <h2 className="max-w-md text-3xl font-semibold leading-tight text-white">
             Clareza no atendimento. Solidez na gestão dos seus segurados.
@@ -47,11 +42,8 @@ export function Login() {
 
       <div className="flex flex-1 items-center justify-center bg-ink-50 p-8">
         <div className="w-full max-w-sm">
-          <div className="mb-8 flex items-center gap-2 lg:hidden">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gold-500 text-ink-950">
-              <Sparkles size={18} strokeWidth={2.5} />
-            </div>
-            <span className="text-base font-semibold text-ink-950">Luma Benefícios</span>
+          <div className="mb-8 lg:hidden">
+            <img src="/logo.png" alt="Luma Benefícios" className="h-20 w-auto rounded-xl" />
           </div>
 
           <h1 className="text-2xl font-semibold text-ink-950">Entrar</h1>
