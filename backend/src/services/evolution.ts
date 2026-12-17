@@ -1,7 +1,7 @@
 import axios, { AxiosInstance } from "axios";
 import { logger } from "../config/logger";
 import { InstanceCredentials } from "./whatsappInstances";
-import { toSafeFileName } from "./mediaStorage";
+import { toSafeFileName, mimeTypeForFileName } from "./mediaStorage";
 
 const clientCache = new Map<string, AxiosInstance>();
 
@@ -60,13 +60,16 @@ export async function sendMediaMessage(
   base64: string,
   mediatype: EvolutionMediaType,
   fileName: string,
-  caption?: string
+  caption?: string,
+  mimetype?: string
 ): Promise<SendTextResult> {
   try {
     const response = await clientFor(instance).post(`/message/sendMedia/${instance.instanceName}`, {
       number: normalizeNumber(phone),
       mediatype,
       fileName: toSafeFileName(fileName),
+      // Sem o mimetype a Evolution grava "false" e o app do WhatsApp nao exibe a midia (fica so "enviada").
+      mimetype: mimetype || mimeTypeForFileName(fileName),
       caption,
       media: base64,
     });

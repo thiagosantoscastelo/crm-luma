@@ -20,6 +20,21 @@ const EXTENSION_BY_MIMETYPE: Record<string, string> = {
   "application/pdf": "pdf",
 };
 
+const MIMETYPE_BY_EXTENSION: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(EXTENSION_BY_MIMETYPE).map(([mime, ext]) => [ext, mime])),
+  jpeg: "image/jpeg",
+  mov: "video/quicktime",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+export function mimeTypeForFileName(fileName: string): string {
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  return MIMETYPE_BY_EXTENSION[ext] ?? "application/octet-stream";
+}
+
 function extensionFor(mimetype: string, fallbackName?: string): string {
   if (EXTENSION_BY_MIMETYPE[mimetype]) return EXTENSION_BY_MIMETYPE[mimetype];
   const fromName = fallbackName?.split(".").pop();

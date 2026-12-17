@@ -9,6 +9,7 @@ import { searchRelevantChunks } from "./knowledgeBase";
 import { UPLOADS_DIR, fixUploadedFileName } from "./mediaStorage";
 import { publishEvent } from "./eventBus";
 import { trackFunnelStageChanged } from "./metaAds";
+import { reconcileAttachments } from "./fileMatching";
 import { env } from "../config/env";
 import { getFupsStageId } from "./funnelStages";
 
@@ -272,6 +273,7 @@ async function executeAction(action: Action, event: AutomationEvent) {
 
       const reply = await generateAIReply(settings, chatHistory, knowledgeContext, sendableFiles);
       if (!reply) return;
+      reply.attachDocumentIds = reconcileAttachments(reply.attachDocumentIds, lastInbound?.content, sendableFiles);
       const client = await prisma.client.findUnique({ where: { id: event.clientId } });
       if (!client) return;
       const instance = await resolveInstanceById(conversation.instanceId);
@@ -299,7 +301,15 @@ async function executeAction(action: Action, event: AutomationEvent) {
           const mediatype = mediaTypeFromMimetype(item.doc.mimeType);
           try {
             const buffer = fs.readFileSync(path.join(UPLOADS_DIR, path.basename(item.doc.fileUrl)));
-            result = await sendMediaMessage(instance, client.phone, buffer.toString("base64"), mediatype, item.doc.fileName, item.text || undefined);
+            result = await sendMediaMessage(
+              instance,
+              client.phone,
+              buffer.toString("base64"),
+              mediatype,
+              fixUploadedFileName(item.doc.fileName),
+              item.text || undefined,
+              item.doc.mimeType
+            );
           } catch (err) {
             logger.error({ err, fileUrl: item.doc.fileUrl }, "Arquivo da IA nao encontrado para envio");
             result = { success: false, errorMessage: "Arquivo nao encontrado no servidor" };

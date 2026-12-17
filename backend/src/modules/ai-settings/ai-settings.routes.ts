@@ -9,6 +9,7 @@ import { encryptSecret, maskSecret } from "../../services/crypto";
 import { logAudit } from "../../services/auditLog";
 import { requestAIReply } from "../../services/aiProvider";
 import { buildAIContext } from "../../services/automationEngine";
+import { reconcileAttachments } from "../../services/fileMatching";
 
 export const aiSettingsRouter = Router();
 aiSettingsRouter.use(authenticate);
@@ -195,6 +196,7 @@ aiSettingsRouter.post("/:id/test", requireRole("ADMIN"), async (req, res) => {
     throw new AppError(`O provedor de IA retornou erro: ${detail.slice(0, 500)}`, 422);
   }
   if (!reply?.text) throw new AppError("A IA não retornou resposta", 422);
+  reply.attachDocumentIds = reconcileAttachments(reply.attachDocumentIds, lastUser, sendableFiles);
 
   const attachments = reply.attachDocumentIds
     .map((id) => sendableFiles.find((f) => f.id === id))

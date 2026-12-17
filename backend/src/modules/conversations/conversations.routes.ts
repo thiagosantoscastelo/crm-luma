@@ -136,7 +136,7 @@ conversationsRouter.post("/:id/messages/media", upload.single("file"), async (re
 
   const instance = await resolveInstanceById(conversation.instanceId);
   const result: SendTextResult = instance
-    ? await sendMediaMessage(instance, conversation.whatsappNumber, base64, mediatype, fixUploadedFileName(req.file.originalname), caption)
+    ? await sendMediaMessage(instance, conversation.whatsappNumber, base64, mediatype, fixUploadedFileName(req.file.originalname), caption, req.file.mimetype)
     : { success: false, errorMessage: "Evolution API nao configurada" };
   const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, fixUploadedFileName(req.file.originalname));
 

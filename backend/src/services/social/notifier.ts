@@ -56,7 +56,7 @@ export async function notifyApprovalRequest(postId: string): Promise<void> {
       const file = cover ? path.join(UPLOADS_DIR, path.basename(cover.url)) : null;
       const result =
         file && fs.existsSync(file)
-          ? await sendMediaMessage(instance, settings.approverPhone, fs.readFileSync(file).toString("base64"), "image", "previa.jpg", text)
+          ? await sendMediaMessage(instance, settings.approverPhone, fs.readFileSync(file).toString("base64"), "image", "previa.jpg", text, "image/jpeg")
           : await sendTextMessage(instance, settings.approverPhone, text);
       if (!result.success) logger.warn({ error: result.errorMessage }, "LUMA SOCIAL AI: aviso de aprovação não enviado");
     }
