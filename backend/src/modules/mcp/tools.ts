@@ -131,7 +131,7 @@ export const mcpTools: McpTool[] = [
       const conversations = await prisma.conversation.findMany({
         where: { ...(status ? { status } : {}), ...(desde ? { lastMessageAt: { gte: new Date(desde) } } : {}) },
         include: {
-          client: { include: { funnelStage: true } },
+          client: { include: { funnelStage: true, interestService: { select: { name: true } } } },
           messages: { orderBy: { createdAt: "desc" }, take: 1 },
         },
         orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } },
@@ -145,7 +145,13 @@ export const mcpTools: McpTool[] = [
           iaAtiva: c.aiEnabled,
           naoLidas: c.unreadCount,
           ultimaMensagemEm: c.lastMessageAt,
-          cliente: { id: c.client.id, nome: c.client.name, telefone: c.client.phone, etapa: stageOf(c.client) },
+          cliente: {
+            id: c.client.id,
+            nome: c.client.name,
+            telefone: c.client.phone,
+            etapa: stageOf(c.client),
+            planoDeInteresse: c.client.interestService?.name ?? null,
+          },
           ultimaMensagem: last
             ? { de: last.direction === "INBOUND" ? "cliente" : last.sender.toLowerCase(), texto: truncate(last.content, 300), em: last.createdAt }
             : null,
@@ -171,7 +177,7 @@ export const mcpTools: McpTool[] = [
       const { conversaId, limite } = readConversationArgs.parse(args ?? {});
       const conversation = await prisma.conversation.findUnique({
         where: { id: conversaId },
-        include: { client: { include: { funnelStage: true } } },
+        include: { client: { include: { funnelStage: true, interestService: { select: { name: true } } } } },
       });
       if (!conversation) throw new Error("Conversa nao encontrada");
       const messages = await prisma.message.findMany({
@@ -183,7 +189,12 @@ export const mcpTools: McpTool[] = [
         conversaId,
         status: conversation.status,
         iaAtiva: conversation.aiEnabled,
-        cliente: { id: conversation.client.id, nome: conversation.client.name, etapa: stageOf(conversation.client) },
+        cliente: {
+          id: conversation.client.id,
+          nome: conversation.client.name,
+          etapa: stageOf(conversation.client),
+          planoDeInteresse: conversation.client.interestService?.name ?? null,
+        },
         mensagens: messages.reverse().map((m) => ({
           de: m.direction === "INBOUND" ? "cliente" : m.sender.toLowerCase(),
           tipo: m.type,

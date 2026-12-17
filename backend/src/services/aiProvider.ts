@@ -2,6 +2,7 @@ import axios from "axios";
 import { prisma } from "../config/prisma";
 import { decryptSecret } from "./crypto";
 import { logger } from "../config/logger";
+import { PlanCandidate, buildPlansContext, chosenPlanToolProperty, readChosenPlanId, CHOSEN_PLAN_FIELD } from "./leadPlanInterest";
 
 export type ContentPart = { type: "text"; text: string } | { type: "image"; base64: string; mimeType: string };
 
@@ -29,6 +30,14 @@ export interface AIReplyResult {
   text: string;
   /** Arquivos enviaveis escolhidos pela IA, na ordem de envio (no maximo MAX_ATTACHMENTS). */
   attachDocumentIds: string[];
+  /** Plano/servico que o cliente disse que quer (id de Service), ou null quando nao escolheu/trocou. */
+  chosenPlanId: string | null;
+}
+
+/** Planos ativos e o plano ja marcado no lead, para a IA registrar a escolha do cliente. */
+export interface PlanContext {
+  plans: PlanCandidate[];
+  currentPlanId: string | null;
 }
 
 const MAX_ATTACHMENTS = 3;
@@ -86,7 +95,7 @@ function buildSendableFilesContext(files: SendableFileCandidate[]): string {
   );
 }
 
-function buildResponderTool(files: SendableFileCandidate[]) {
+export function buildResponderTool(files: SendableFileCandidate[], plans: PlanCandidate[] = []) {
   const properties: Record<string, unknown> = {
     mensagem: { type: "string", description: "Texto da resposta ao cliente." },
   };
@@ -99,6 +108,8 @@ function buildResponderTool(files: SendableFileCandidate[]) {
         "Ids dos arquivos (da lista ARQUIVOS PARA ENVIAR AO CLIENTE) que devem ir junto com a resposta. Preencha sempre que o assunto da mensagem do cliente corresponder a um arquivo; vazio se nenhum tiver relação.",
     };
   }
+  const planProperty = chosenPlanToolProperty(plans);
+  if (planProperty) properties[CHOSEN_PLAN_FIELD] = planProperty;
   return {
     name: TOOL_NAME,
     description: "Use esta função sempre para formular sua resposta ao cliente.",
@@ -106,12 +117,12 @@ function buildResponderTool(files: SendableFileCandidate[]) {
   };
 }
 
-function parseToolArguments(raw: unknown): AIReplyResult | null {
+export function parseToolArguments(raw: unknown): AIReplyResult | null {
   const args = typeof raw === "string" ? JSON.parse(raw) : raw;
   if (!args?.mensagem) return null;
   const ids: unknown[] = Array.isArray(args.anexar_documentos_ids) ? args.anexar_documentos_ids : args.anexar_documento_id ? [args.anexar_documento_id] : [];
   const attachDocumentIds = Array.from(new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))).slice(0, MAX_ATTACHMENTS);
-  return { text: String(args.mensagem).trim(), attachDocumentIds };
+  return { text: String(args.mensagem).trim(), attachDocumentIds, chosenPlanId: readChosenPlanId(args) };
 }
 
 function toOpenAIContent(content: string | ContentPart[]) {
@@ -145,7 +156,8 @@ export async function generateAIReply(
   settings: AISettingsRow | null,
   conversationHistory: ChatMessage[],
   knowledgeCandidates: KnowledgeCandidate[] = [],
-  sendableFiles: SendableFileCandidate[] = []
+  sendableFiles: SendableFileCandidate[] = [],
+  planContext: PlanContext = { plans: [], currentPlanId: null }
 ): Promise<AIReplyResult | null> {
   if (!settings) {
     logger.warn("Nenhuma configuracao de IA ativa encontrada para esta instancia");
@@ -153,7 +165,7 @@ export async function generateAIReply(
   }
 
   try {
-    return await requestAIReply(settings, conversationHistory, knowledgeCandidates, sendableFiles);
+    return await requestAIReply(settings, conversationHistory, knowledgeCandidates, sendableFiles, planContext);
   } catch (err) {
     const detail = axios.isAxiosError(err) ? JSON.stringify(err.response?.data) : String(err);
     logger.error({ detail }, "Falha ao gerar resposta de IA");
@@ -166,11 +178,16 @@ export async function requestAIReply(
   settings: AISettingsRow,
   conversationHistory: ChatMessage[],
   knowledgeCandidates: KnowledgeCandidate[] = [],
-  sendableFiles: SendableFileCandidate[] = []
+  sendableFiles: SendableFileCandidate[] = [],
+  planContext: PlanContext = { plans: [], currentPlanId: null }
 ): Promise<AIReplyResult | null> {
   const apiKey = decryptSecret(settings.apiKeyEncrypted);
-  const systemPrompt = settings.systemPrompt + buildKnowledgeContext(knowledgeCandidates) + buildSendableFilesContext(sendableFiles);
-  const tool = buildResponderTool(sendableFiles);
+  const systemPrompt =
+    settings.systemPrompt +
+    buildKnowledgeContext(knowledgeCandidates) +
+    buildSendableFilesContext(sendableFiles) +
+    buildPlansContext(planContext.plans, planContext.currentPlanId);
+  const tool = buildResponderTool(sendableFiles, planContext.plans);
   if (settings.provider === "OPENAI") return callOpenAI(settings, apiKey, conversationHistory, systemPrompt, tool);
   if (settings.provider === "ANTHROPIC") return callAnthropic(settings, apiKey, conversationHistory, systemPrompt, tool);
   return callOpenAICompatible(settings, apiKey, conversationHistory, systemPrompt, tool);
@@ -205,7 +222,7 @@ async function callOpenAI(
   }
   // Fallback: modelo respondeu em texto puro apesar do tool_choice forcado.
   const text = message?.content?.trim();
-  return text ? { text, attachDocumentIds: [] } : null;
+  return text ? { text, attachDocumentIds: [], chosenPlanId: null } : null;
 }
 
 async function callAnthropic(
@@ -250,7 +267,7 @@ async function callAnthropic(
     .map((b: { type: string; text?: string }) => b.text ?? "")
     .join("")
     .trim();
-  return text ? { text, attachDocumentIds: [] } : null;
+  return text ? { text, attachDocumentIds: [], chosenPlanId: null } : null;
 }
 
 async function callOpenAICompatible(
@@ -284,5 +301,5 @@ async function callOpenAICompatible(
     if (parsed) return parsed;
   }
   const text = message?.content?.trim();
-  return text ? { text, attachDocumentIds: [] } : null;
+  return text ? { text, attachDocumentIds: [], chosenPlanId: null } : null;
 }

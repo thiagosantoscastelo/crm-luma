@@ -12,6 +12,7 @@ import { trackFunnelStageChanged } from "./metaAds";
 import { reconcileAttachments } from "./fileMatching";
 import { env } from "../config/env";
 import { getFupsStageId } from "./funnelStages";
+import { loadPlanContext, applyLeadPlanChoice } from "./leadPlanInterestStore";
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = { png: "image/png", webp: "image/webp", gif: "image/gif", jpg: "image/jpeg", jpeg: "image/jpeg" };
 
@@ -271,8 +272,11 @@ async function executeAction(action: Action, event: AutomationEvent) {
       const lastInbound = [...history].reverse().find((m) => m.direction === "INBOUND");
       const { knowledgeContext, sendableFiles } = await buildAIContext(settings.id, lastInbound?.content);
 
-      const reply = await generateAIReply(settings, chatHistory, knowledgeContext, sendableFiles);
+      const planContext = await loadPlanContext(event.clientId);
+      const reply = await generateAIReply(settings, chatHistory, knowledgeContext, sendableFiles, planContext);
       if (!reply) return;
+      // Lead disse qual plano quer (ou trocou): marca no cadastro antes de enviar a resposta.
+      await applyLeadPlanChoice(event.clientId, event.conversationId, reply.chosenPlanId, planContext);
       reply.attachDocumentIds = reconcileAttachments(reply.attachDocumentIds, lastInbound?.content, sendableFiles);
       const client = await prisma.client.findUnique({ where: { id: event.clientId } });
       if (!client) return;

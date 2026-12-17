@@ -65,8 +65,16 @@ model Client {
   metaOptOut   Boolean   @default(false) @map("meta_opt_out")
   metaOptOutAt DateTime? @map("meta_opt_out_at")
 
+  // Plano/servico que o lead disse que quer (antes de contratar). Marcado pela IA na conversa ou pela equipe.
+  // Nao e assinatura: a adesao continua sendo o vinculo ClientService com status ATIVO.
+  interestServiceId     String?   @map("interest_service_id")
+  interestService       Service?  @relation("ClientInterestService", fields: [interestServiceId], references: [id], onDelete: SetNull)
+  interestServiceAt     DateTime? @map("interest_service_at")
+  interestServiceSource String?   @map("interest_service_source") // AI | USER
+
   @@index([funnelStageId])
   @@index([assignedUserId])
+  @@index([interestServiceId])
   @@map("clients")
 }
 
@@ -88,6 +96,7 @@ model Service {
   billingReminders BillingReminder[]
   metaEvents       MetaConversionEvent[]
   metaAudience     MetaAudience?
+  interestedClients Client[]       @relation("ClientInterestService")
 
   @@map("services")
 }

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../../config/prisma";
 import { authenticate } from "../../middlewares/auth";
 import { daysUntilNextDueDate } from "../../services/billingSchedule";
+import { summarizeInterestByPlan } from "../../services/leadPlanInterest";
 
 export const dashboardRouter = Router();
 dashboardRouter.use(authenticate);
@@ -25,6 +26,8 @@ dashboardRouter.get("/metrics", async (_req, res) => {
     pendingFollowUps,
     pendingScheduledMessages,
     servicesWithCounts,
+    interestGroups,
+    allServices,
   ] = await Promise.all([
     prisma.conversation.count({ where: { status: "ABERTA" } }),
     prisma.conversation.count({ where: { status: "PENDENTE" } }),
@@ -53,6 +56,13 @@ dashboardRouter.get("/metrics", async (_req, res) => {
       orderBy: { subscriptions: { _count: "desc" } },
       take: 5,
     }),
+    // Leads em negociacao: tem plano de interesse marcado e ainda nao tem nenhum servico ATIVO.
+    prisma.client.groupBy({
+      by: ["interestServiceId"],
+      where: { interestServiceId: { not: null }, clientServices: { none: { status: "ATIVO" } } },
+      _count: { _all: true },
+    }),
+    prisma.service.findMany({ select: { id: true, name: true } }),
   ]);
 
   const responseRate = totalConversationsThisMonth > 0 ? respondedConversationsThisMonth / totalConversationsThisMonth : 0;
@@ -79,5 +89,9 @@ dashboardRouter.get("/metrics", async (_req, res) => {
     pendingFollowUps,
     pendingScheduledMessages,
     topServices: servicesWithCounts.map((s) => ({ id: s.id, name: s.name, count: s._count.subscriptions })),
+    leadsByInterestPlan: summarizeInterestByPlan(
+      interestGroups.map((g) => ({ interestServiceId: g.interestServiceId, count: g._count._all })),
+      allServices
+    ),
   });
 });

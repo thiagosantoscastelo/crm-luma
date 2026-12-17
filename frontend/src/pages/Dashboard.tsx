@@ -12,6 +12,7 @@ import {
   Users,
   Repeat,
   Send,
+  ShoppingBag,
 } from "lucide-react";
 import { api } from "../api/client";
 import { DashboardMetrics } from "../types";
@@ -47,6 +48,9 @@ export function Dashboard() {
 
   const maxStageCount = Math.max(1, ...data.clientsByStage.map((s) => s.count));
   const maxServiceCount = Math.max(1, ...data.topServices.map((s) => s.count));
+  const leadsByInterestPlan = data.leadsByInterestPlan ?? [];
+  const maxInterestCount = Math.max(1, ...leadsByInterestPlan.map((p) => p.count));
+  const totalInterested = leadsByInterestPlan.reduce((sum, p) => sum + p.count, 0);
 
   return (
     <div>
@@ -160,6 +164,30 @@ export function Dashboard() {
           </Card>
 
           <div className="space-y-6">
+            <Card className="p-6">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShoppingBag size={16} className="text-ink-500" />
+                  <h2 className="text-sm font-semibold text-ink-950">Planos que os leads querem</h2>
+                </div>
+                <span className="text-xs text-ink-500">{totalInterested} em negociação</span>
+              </div>
+              <p className="mt-1 text-xs text-ink-500">Leads que já disseram o plano e ainda não aderiram.</p>
+              <div className="mt-4 space-y-3">
+                {leadsByInterestPlan.length === 0 && <p className="text-sm text-ink-400">Nenhum lead escolheu plano ainda.</p>}
+                {leadsByInterestPlan.map((plan) => (
+                  <div key={plan.id}>
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <span className="font-medium text-ink-800">{plan.name}</span>
+                      <span className="text-ink-500">{plan.count}</span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-ink-100">
+                      <div className="h-full rounded-full bg-ink-700" style={{ width: `${(plan.count / maxInterestCount) * 100}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
             <StatTile icon={Repeat} label="Follow-ups em andamento" value={data.pendingFollowUps} tone="bg-ink-100 text-ink-700" />
             <StatTile icon={Send} label="Mensagens agendadas pendentes" value={data.pendingScheduledMessages} tone="bg-ink-100 text-ink-700" />
           </div>

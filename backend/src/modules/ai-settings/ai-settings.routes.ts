@@ -8,6 +8,7 @@ import { logger } from "../../config/logger";
 import { encryptSecret, maskSecret } from "../../services/crypto";
 import { logAudit } from "../../services/auditLog";
 import { requestAIReply, resolveActiveAISettings } from "../../services/aiProvider";
+import { resolvePlanChange } from "../../services/leadPlanInterest";
 import { buildAIContext } from "../../services/automationEngine";
 import { reconcileAttachments } from "../../services/fileMatching";
 import { createApprovedReplyDocument } from "../../services/knowledgeBase";
@@ -191,20 +192,28 @@ const testSchema = z.object({
     .min(1)
     .max(40),
   systemPromptOverride: z.string().trim().min(1).max(20000).optional(),
+  // Plano que o teste ja marcou numa resposta anterior (simula o plano salvo no lead).
+  currentPlanId: z.string().max(100).nullable().optional(),
 });
 
 aiSettingsRouter.post("/:id/test", requireRole("ADMIN"), async (req, res) => {
-  const { messages, systemPromptOverride } = testSchema.parse(req.body);
+  const { messages, systemPromptOverride, currentPlanId } = testSchema.parse(req.body);
   const settings = await prisma.aISettings.findUnique({ where: { id: req.params.id } });
   if (!settings) throw new AppError("IA não encontrada", 404);
   if (messages[messages.length - 1].role !== "user") throw new AppError("A última mensagem do teste precisa ser do cliente", 400);
 
   const lastUser = [...messages].reverse().find((m) => m.role === "user")!.content;
   const { knowledgeContext, sendableFiles } = await buildAIContext(settings.id, lastUser);
+  const plans = await prisma.service.findMany({
+    where: { active: true },
+    select: { id: true, name: true, category: true, price: true },
+    orderBy: { name: "asc" },
+  });
+  const planContext = { plans, currentPlanId: currentPlanId ?? null };
   const started = Date.now();
   let reply;
   try {
-    reply = await requestAIReply({ ...settings, systemPrompt: systemPromptOverride ?? settings.systemPrompt }, messages, knowledgeContext, sendableFiles);
+    reply = await requestAIReply({ ...settings, systemPrompt: systemPromptOverride ?? settings.systemPrompt }, messages, knowledgeContext, sendableFiles, planContext);
   } catch (err) {
     const detail = axios.isAxiosError(err) ? JSON.stringify(err.response?.data ?? err.message) : String(err);
     throw new AppError(`O provedor de IA retornou erro: ${detail.slice(0, 500)}`, 422);
@@ -216,9 +225,13 @@ aiSettingsRouter.post("/:id/test", requireRole("ADMIN"), async (req, res) => {
     .map((id) => sendableFiles.find((f) => f.id === id))
     .filter((f): f is (typeof sendableFiles)[number] => !!f)
     .map((f) => ({ id: f.id, fileName: f.fileName }));
+  // Mesmo criterio do atendimento: so conta como marcacao se for um plano ativo diferente do atual.
+  const markedPlanId = resolvePlanChange(reply.chosenPlanId, plans, planContext.currentPlanId);
+  const markedPlan = markedPlanId ? plans.find((p) => p.id === markedPlanId) : undefined;
   res.json({
     text: reply.text,
     attachments,
+    markedPlan: markedPlan ? { id: markedPlan.id, name: markedPlan.name } : null,
     knowledgeUsed: knowledgeContext.map((k) => k.fileName),
     sendableFilesAvailable: sendableFiles.length,
     model: settings.model,

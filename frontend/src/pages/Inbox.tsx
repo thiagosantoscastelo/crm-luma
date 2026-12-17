@@ -26,6 +26,7 @@ import {
   ChevronDown,
   PauseCircle,
   PlayCircle,
+  ShoppingBag,
 } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
 import { ClientService, Conversation, ConversationStatus, FunnelStage, Message, Service, User } from "../types";
@@ -407,6 +408,16 @@ export function Inbox() {
     },
   });
 
+  // Plano de interesse: a IA marca sozinha na conversa; aqui a equipe corrige ou limpa.
+  const interestPlanMutation = useMutation({
+    mutationFn: async (serviceId: string | null) => api.put(`/clients/${selected?.clientId}/interest-service`, { serviceId }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-metrics"] });
+    },
+  });
+
   const newConversationMutation = useMutation({
     mutationFn: async (payload: { phone: string; name?: string }) => api.post<Conversation>("/conversations/start", payload),
     onSuccess: (res) => {
@@ -640,6 +651,12 @@ export function Inbox() {
                       </span>
                     )}
                   </div>
+                  {conv.client?.interestService && (
+                    <p className="mt-1 flex items-center gap-1 truncate text-[11px] font-medium text-gold-700" title="Plano que o lead quer">
+                      <ShoppingBag size={11} className="flex-shrink-0" />
+                      <span className="truncate">{conv.client.interestService.name}</span>
+                    </p>
+                  )}
                   {conv.client?.tags && conv.client.tags.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {conv.client.tags.slice(0, 3).map((tag) => (
@@ -794,6 +811,28 @@ export function Inbox() {
                     </option>
                   ))}
                 </HeaderFieldSelect>
+                <HeaderFieldSelect
+                  icon={<ShoppingBag size={13} />}
+                  value={selected.client?.interestServiceId ?? ""}
+                  onChange={(value) => interestPlanMutation.mutate(value || null)}
+                  placeholder="Sem plano escolhido"
+                >
+                  {activeServices?.map((service) => (
+                    <option key={service.id} value={service.id}>
+                      {service.name}
+                    </option>
+                  ))}
+                  {/* Plano marcado que foi desativado depois: continua visivel ate a equipe trocar */}
+                  {selected.client?.interestService &&
+                    !activeServices?.some((s) => s.id === selected.client?.interestServiceId) && (
+                      <option value={selected.client.interestService.id}>{selected.client.interestService.name}</option>
+                    )}
+                </HeaderFieldSelect>
+                {selected.client?.interestServiceSource === "AI" && selected.client?.interestService && (
+                  <span className="flex items-center gap-1 text-[11px] text-ink-400" title="O plano foi marcado pela IA a partir da conversa">
+                    <Bot size={11} /> marcado pela IA
+                  </span>
+                )}
               </div>
             </div>
 

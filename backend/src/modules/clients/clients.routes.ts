@@ -31,6 +31,7 @@ const CLIENT_INCLUDE = {
   tags: { include: { tag: true } },
   funnelStage: true,
   assignedUser: { select: { id: true, name: true } },
+  interestService: { select: { id: true, name: true } },
 };
 
 function serializeClient(client: any) {
@@ -306,6 +307,32 @@ clientsRouter.put("/:id/funnel-stage", async (req, res) => {
   await runAutomationsForEvent({ trigger: "funnel_stage_changed", clientId: client.id, funnelStageId });
   trackFunnelStageChanged([client.id], funnelStageId);
 
+  res.json(serializeClient(client));
+});
+
+// Plano de interesse do lead: normalmente marcado pela IA na conversa; aqui a equipe corrige ou limpa.
+clientsRouter.put("/:id/interest-service", async (req, res) => {
+  const { serviceId } = z.object({ serviceId: z.string().min(1).nullable() }).parse(req.body);
+  if (serviceId) {
+    const service = await prisma.service.findUnique({ where: { id: serviceId }, select: { id: true } });
+    if (!service) throw new AppError("Plano/serviço não encontrado", 404);
+  }
+  const before = await prisma.client.findUnique({ where: { id: req.params.id }, select: { interestServiceId: true } });
+  if (!before) throw new AppError("Cliente não encontrado", 404);
+
+  const client = await prisma.client.update({
+    where: { id: req.params.id },
+    data: serviceId
+      ? { interestServiceId: serviceId, interestServiceAt: new Date(), interestServiceSource: "USER" }
+      : { interestServiceId: null, interestServiceAt: null, interestServiceSource: null },
+    include: CLIENT_INCLUDE,
+  });
+
+  await logAudit(req.user!.sub, "lead_plan_interest_changed", "Client", client.id, {
+    from: before.interestServiceId,
+    to: serviceId,
+    via: "user",
+  });
   res.json(serializeClient(client));
 });
 

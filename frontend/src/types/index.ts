@@ -66,6 +66,11 @@ export interface Client {
   assignedUser?: { id: string; name: string } | null;
   tags: Tag[];
   metaOptOut?: boolean;
+  /** Plano/serviço que o lead disse que quer (marcado pela IA na conversa ou pela equipe) */
+  interestServiceId?: string | null;
+  interestService?: { id: string; name: string } | null;
+  interestServiceAt?: string | null;
+  interestServiceSource?: "AI" | "USER" | null;
   createdAt: string;
 }
 
@@ -286,4 +291,5 @@ export interface DashboardMetrics {
   pendingFollowUps: number;
   pendingScheduledMessages: number;
   topServices: { id: string; name: string; count: number }[];
+  leadsByInterestPlan: { id: string; name: string; count: number }[];
 }

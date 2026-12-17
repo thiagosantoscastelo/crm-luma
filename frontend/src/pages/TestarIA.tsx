@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FlaskConical, Paperclip, RotateCcw, Send, BookOpen, Loader2, Pencil, CheckCircle2 } from "lucide-react";
+import { FlaskConical, Paperclip, RotateCcw, Send, BookOpen, Loader2, Pencil, CheckCircle2, Package } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
 import { AISettings, WhatsAppInstance } from "../types";
 import { PageHeader, Button, Card, Label, Select, Textarea, Badge, LoadingState, EmptyState, Switch } from "../components/ui";
@@ -14,6 +14,8 @@ interface TestMessage {
   attachments?: string[];
   knowledgeUsed?: string[];
   elapsedMs?: number;
+  /** Plano que a IA marcaria no lead com esta resposta */
+  markedPlan?: { id: string; name: string } | null;
   /** Resposta corrigida e salva na base de conhecimento */
   savedToKnowledge?: boolean;
 }
@@ -25,6 +27,7 @@ interface TestReply {
   sendableFilesAvailable: number;
   model: string;
   elapsedMs: number;
+  markedPlan: { id: string; name: string } | null;
 }
 
 export function TestarIA() {
@@ -87,6 +90,8 @@ export function TestarIA() {
       (
         await api.post<TestReply>(`/ai-settings/${aiId}/test`, {
           messages: history.map(({ role, content }) => ({ role, content })),
+          // Ultimo plano marcado neste teste: simula o plano ja salvo no cadastro do lead.
+          currentPlanId: [...history].reverse().find((m) => m.markedPlan)?.markedPlan?.id ?? null,
           ...(usePromptOverride && promptOverride.trim() ? { systemPromptOverride: promptOverride } : {}),
         })
       ).data,
@@ -94,7 +99,14 @@ export function TestarIA() {
       setError(null);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: reply.text, attachments: reply.attachments.map((a) => a.fileName), knowledgeUsed: reply.knowledgeUsed, elapsedMs: reply.elapsedMs },
+        {
+          role: "assistant",
+          content: reply.text,
+          attachments: reply.attachments.map((a) => a.fileName),
+          knowledgeUsed: reply.knowledgeUsed,
+          elapsedMs: reply.elapsedMs,
+          markedPlan: reply.markedPlan,
+        },
       ]);
     },
     onError: (err) => setError(getApiErrorMessage(err)),
@@ -227,6 +239,11 @@ export function TestarIA() {
                         <Paperclip size={12} /> Enviaria o arquivo: {name}
                       </p>
                     ))}
+                    {m.markedPlan && (
+                      <p className="mt-2 flex items-center gap-1 text-xs opacity-80">
+                        <Package size={12} /> Marcaria no lead o plano: {m.markedPlan.name}
+                      </p>
+                    )}
                     {m.role === "assistant" && (
                       <p className="mt-2 flex flex-wrap items-center gap-1 text-[11px] opacity-70">
                         <BookOpen size={11} />

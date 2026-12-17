@@ -42,7 +42,7 @@ conversationsRouter.get("/", async (req, res) => {
         : {}),
     },
     include: {
-      client: { include: { tags: { include: { tag: true } } } },
+      client: { include: { tags: { include: { tag: true } }, interestService: { select: { id: true, name: true } } } },
       assignedUser: { select: { id: true, name: true } },
       instance: { select: { id: true, label: true } },
       messages: { orderBy: { createdAt: "desc" }, take: 1 },
@@ -204,7 +204,7 @@ conversationsRouter.post("/:id/resolve-followups", async (req, res) => {
 });
 
 const CONVERSATION_DETAIL_INCLUDE = {
-  client: { include: { tags: { include: { tag: true } } } },
+  client: { include: { tags: { include: { tag: true } }, interestService: { select: { id: true, name: true } } } },
   assignedUser: { select: { id: true, name: true } },
   instance: { select: { id: true, label: true } },
 } as const;
