@@ -192,9 +192,9 @@ aiSettingsRouter.post("/:id/test", requireRole("ADMIN"), async (req, res) => {
     reply = await requestAIReply({ ...settings, systemPrompt: systemPromptOverride ?? settings.systemPrompt }, messages, knowledgeContext, sendableFiles);
   } catch (err) {
     const detail = axios.isAxiosError(err) ? JSON.stringify(err.response?.data ?? err.message) : String(err);
-    throw new AppError(`O provedor de IA retornou erro: ${detail.slice(0, 500)}`, 502);
+    throw new AppError(`O provedor de IA retornou erro: ${detail.slice(0, 500)}`, 422);
   }
-  if (!reply?.text) throw new AppError("A IA não retornou resposta", 502);
+  if (!reply?.text) throw new AppError("A IA não retornou resposta", 422);
 
   const attachment = reply.attachDocumentId ? sendableFiles.find((f) => f.id === reply.attachDocumentId) ?? null : null;
   res.json({

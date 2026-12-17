@@ -164,7 +164,8 @@ async function callOpenAI(
     {
       model: settings.model,
       temperature: Number(settings.temperature),
-      max_tokens: settings.maxTokens,
+      // Modelos novos (gpt-5.x, o-series) recusam max_tokens; max_completion_tokens vale para todos na API oficial.
+      max_completion_tokens: settings.maxTokens,
       messages: [{ role: "system", content: systemPrompt }, ...history.map((m) => ({ role: m.role, content: toOpenAIContent(m.content) }))],
       tools: [{ type: "function", function: tool }],
       tool_choice: { type: "function", function: { name: tool.name } },
