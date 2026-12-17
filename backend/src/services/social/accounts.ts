@@ -55,6 +55,16 @@ export async function connectMetaAccounts(input: ConnectInput) {
       const dbg = await graphGet<{ data: { expires_at?: number; scopes?: string[]; is_valid?: boolean } }>("debug_token", `${input.appId}|${input.appSecret}`, { input_token: page.access_token });
       if (dbg.data.expires_at && dbg.data.expires_at > 0) expiresAt = new Date(dbg.data.expires_at * 1000);
       scopes = dbg.data.scopes ?? [];
+    } else {
+      // Sem App ID/Secret nao ha troca por token longo: recusa tokens que vao expirar em vez de falhar dias depois
+      const dbg = await graphGet<{ data: { expires_at?: number; scopes?: string[] } }>("debug_token", page.access_token, { input_token: page.access_token }).catch(() => null);
+      if (dbg?.data.expires_at && dbg.data.expires_at > 0) {
+        throw new AppError(
+          "Este token expira em poucas horas e a publicação pararia de funcionar. Preencha o App ID e a Chave secreta do app (developers.facebook.com → seu app → Configurações → Básico) para o CRM gerar um token permanente.",
+          422
+        );
+      }
+      scopes = dbg?.data.scopes ?? [];
     }
 
     const encrypted = encryptSecret(page.access_token);

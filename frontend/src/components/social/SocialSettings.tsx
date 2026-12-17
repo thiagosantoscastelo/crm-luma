@@ -289,11 +289,11 @@ function MetaAccounts() {
           <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Cole o token gerado no Explorador da Graph API ou no app da Meta" autoComplete="off" />
         </div>
         <div>
-          <Label>App ID (recomendado)</Label>
+          <Label>App ID (obrigatório para token permanente)</Label>
           <Input value={appId} onChange={(e) => setAppId(e.target.value)} />
         </div>
         <div>
-          <Label>App Secret (não é armazenado)</Label>
+          <Label>Chave secreta do app (obrigatória, não é armazenada)</Label>
           <Input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" />
         </div>
         {pages && (
@@ -311,7 +311,7 @@ function MetaAccounts() {
           </div>
         )}
       </div>
-      <p className="text-xs text-ink-500">Com App ID + App Secret o token curto é trocado por um de longa duração (tokens de Página derivados dele não expiram) e a validade é verificada.</p>
+      <p className="text-xs text-ink-500">Preencha o App ID e a Chave secreta: o CRM troca o token do Explorador (que vence em poucas horas) por um token de Página que não expira. Sem eles, tokens temporários são recusados.</p>
       <Button loading={connect.isPending} disabled={token.length < 20 || (pages !== null && !pageId)} onClick={() => connect.mutate()}>
         <PlugZap size={16} /> Conectar
       </Button>
