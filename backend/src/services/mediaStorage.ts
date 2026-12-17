@@ -35,6 +35,18 @@ export function mimeTypeForFileName(fileName: string): string {
   return MIMETYPE_BY_EXTENSION[ext] ?? "application/octet-stream";
 }
 
+/**
+ * Nome para o WhatsApp: sem acentos e sempre com a extensao do tipo do arquivo. A Evolution recalcula o
+ * mimetype pela extensao do nome ("Carencia" sem extensao vira "false" e o celular nao exibe a midia).
+ */
+export function whatsAppFileName(fileName: string, mimetype?: string): string {
+  const safe = toSafeFileName(fileName);
+  const type = mimetype || mimeTypeForFileName(safe);
+  const ext = EXTENSION_BY_MIMETYPE[type] ?? Object.entries(MIMETYPE_BY_EXTENSION).find(([, m]) => m === type)?.[0];
+  if (!ext) return safe;
+  return mimeTypeForFileName(safe) === type ? safe : `${safe}.${ext}`;
+}
+
 function extensionFor(mimetype: string, fallbackName?: string): string {
   if (EXTENSION_BY_MIMETYPE[mimetype]) return EXTENSION_BY_MIMETYPE[mimetype];
   const fromName = fallbackName?.split(".").pop();
