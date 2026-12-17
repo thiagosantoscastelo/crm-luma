@@ -7,6 +7,8 @@ import { AppError } from "../../middlewares/errorHandler";
 import { logger } from "../../config/logger";
 import { encryptSecret, maskSecret } from "../../services/crypto";
 import { logAudit } from "../../services/auditLog";
+import { requestAIReply } from "../../services/aiProvider";
+import { buildAIContext } from "../../services/automationEngine";
 
 export const aiSettingsRouter = Router();
 aiSettingsRouter.use(authenticate);
@@ -163,6 +165,46 @@ aiSettingsRouter.put("/:id", requireRole("ADMIN"), async (req, res) => {
 
   await logAudit(req.user!.sub, "update", "AISettings", updated.id, { fields: Object.keys(rest) });
   res.json(serialize(updated));
+});
+
+// Ambiente de teste: gera a resposta como no atendimento (mesmo prompt, base de conhecimento e
+// arquivos), mas nao envia nada pelo WhatsApp nem grava mensagens. Opcionalmente testa um prompt
+// alterado sem salvar.
+const testSchema = z.object({
+  messages: z
+    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) }))
+    .min(1)
+    .max(40),
+  systemPromptOverride: z.string().trim().min(1).max(20000).optional(),
+});
+
+aiSettingsRouter.post("/:id/test", requireRole("ADMIN"), async (req, res) => {
+  const { messages, systemPromptOverride } = testSchema.parse(req.body);
+  const settings = await prisma.aISettings.findUnique({ where: { id: req.params.id } });
+  if (!settings) throw new AppError("IA não encontrada", 404);
+  if (messages[messages.length - 1].role !== "user") throw new AppError("A última mensagem do teste precisa ser do cliente", 400);
+
+  const lastUser = [...messages].reverse().find((m) => m.role === "user")!.content;
+  const { knowledgeContext, sendableFiles } = await buildAIContext(settings.id, lastUser);
+  const started = Date.now();
+  let reply;
+  try {
+    reply = await requestAIReply({ ...settings, systemPrompt: systemPromptOverride ?? settings.systemPrompt }, messages, knowledgeContext, sendableFiles);
+  } catch (err) {
+    const detail = axios.isAxiosError(err) ? JSON.stringify(err.response?.data ?? err.message) : String(err);
+    throw new AppError(`O provedor de IA retornou erro: ${detail.slice(0, 500)}`, 502);
+  }
+  if (!reply?.text) throw new AppError("A IA não retornou resposta", 502);
+
+  const attachment = reply.attachDocumentId ? sendableFiles.find((f) => f.id === reply.attachDocumentId) ?? null : null;
+  res.json({
+    text: reply.text,
+    attachment: attachment ? { id: attachment.id, fileName: attachment.fileName } : null,
+    knowledgeUsed: knowledgeContext.map((k) => k.fileName),
+    sendableFilesAvailable: sendableFiles.length,
+    model: settings.model,
+    elapsedMs: Date.now() - started,
+  });
 });
 
 aiSettingsRouter.delete("/:id", requireRole("ADMIN"), async (req, res) => {

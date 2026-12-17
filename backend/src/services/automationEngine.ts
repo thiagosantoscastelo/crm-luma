@@ -255,22 +255,7 @@ async function executeAction(action: Action, event: AutomationEvent) {
       }));
 
       const lastInbound = [...history].reverse().find((m) => m.direction === "INBOUND");
-      const matches = lastInbound?.content ? await searchRelevantChunks(lastInbound.content, 5, settings.id) : [];
-      const knowledgeContext: KnowledgeCandidate[] = Array.from(
-        new Map(matches.map((m) => [m.documentId, { id: m.documentId, fileName: m.fileName, content: m.content }])).values()
-      );
-
-      // Catalogo de arquivos enviaveis: separado da base de conhecimento, sem busca semantica
-      // (costuma ser pequeno o suficiente pra IA escolher direto pelo nome/descricao). Escopado pela
-      // mesma regra da base de conhecimento: sem vinculo = disponivel pra todas as IAs.
-      const sendableFilesList = await prisma.aISendableFile.findMany({
-        where: { active: true, OR: [{ aiLinks: { none: {} } }, { aiLinks: { some: { aiSettingsId: settings.id } } }] },
-      });
-      const sendableFiles: SendableFileCandidate[] = sendableFilesList.map((f) => ({
-        id: f.id,
-        fileName: f.fileName,
-        description: f.description,
-      }));
+      const { knowledgeContext, sendableFiles } = await buildAIContext(settings.id, lastInbound?.content);
 
       const reply = await generateAIReply(settings, chatHistory, knowledgeContext, sendableFiles);
       if (!reply) return;
@@ -320,6 +305,26 @@ async function executeAction(action: Action, event: AutomationEvent) {
       logger.info({ event }, `[Notificacao interna] ${action.message}`);
       break;
   }
+}
+
+/**
+ * Contexto que acompanha a IA: trechos da base de conhecimento relevantes para a ultima mensagem do
+ * cliente e o catalogo de arquivos enviaveis (sem vinculo = disponivel para todas as IAs).
+ * Usado pelo atendimento e pelo ambiente de teste, para os dois responderem igual.
+ */
+export async function buildAIContext(
+  aiSettingsId: string,
+  lastUserText: string | null | undefined
+): Promise<{ knowledgeContext: KnowledgeCandidate[]; sendableFiles: SendableFileCandidate[] }> {
+  const matches = lastUserText ? await searchRelevantChunks(lastUserText, 5, aiSettingsId) : [];
+  const knowledgeContext: KnowledgeCandidate[] = Array.from(
+    new Map(matches.map((m) => [m.documentId, { id: m.documentId, fileName: m.fileName, content: m.content }])).values()
+  );
+  const sendableFilesList = await prisma.aISendableFile.findMany({
+    where: { active: true, OR: [{ aiLinks: { none: {} } }, { aiLinks: { some: { aiSettingsId } } }] },
+  });
+  const sendableFiles: SendableFileCandidate[] = sendableFilesList.map((f) => ({ id: f.id, fileName: f.fileName, description: f.description }));
+  return { knowledgeContext, sendableFiles };
 }
 
 export async function runAutomationsForEvent(event: AutomationEvent): Promise<void> {

@@ -17,6 +17,7 @@ import { Configuracoes } from "./pages/Configuracoes";
 import { Documentacao } from "./pages/Documentacao";
 import { MetaAds } from "./pages/MetaAds";
 import { SocialAI } from "./pages/SocialAI";
+import { TestarIA } from "./pages/TestarIA";
 
 export default function App() {
   return (
@@ -61,6 +62,14 @@ export default function App() {
           element={
             <ProtectedRoute adminOnly>
               <SocialAI />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/testar-ia"
+          element={
+            <ProtectedRoute adminOnly>
+              <TestarIA />
             </ProtectedRoute>
           }
         />

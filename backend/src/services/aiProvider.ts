@@ -128,23 +128,28 @@ export async function generateAIReply(
     return null;
   }
 
-  const apiKey = decryptSecret(settings.apiKeyEncrypted);
-  const systemPrompt = settings.systemPrompt + buildKnowledgeContext(knowledgeCandidates) + buildSendableFilesContext(sendableFiles);
-  const tool = buildResponderTool(sendableFiles);
-
   try {
-    if (settings.provider === "OPENAI") {
-      return await callOpenAI(settings, apiKey, conversationHistory, systemPrompt, tool);
-    }
-    if (settings.provider === "ANTHROPIC") {
-      return await callAnthropic(settings, apiKey, conversationHistory, systemPrompt, tool);
-    }
-    return await callOpenAICompatible(settings, apiKey, conversationHistory, systemPrompt, tool);
+    return await requestAIReply(settings, conversationHistory, knowledgeCandidates, sendableFiles);
   } catch (err) {
     const detail = axios.isAxiosError(err) ? JSON.stringify(err.response?.data) : String(err);
     logger.error({ detail }, "Falha ao gerar resposta de IA");
     return null;
   }
+}
+
+/** Mesma geracao do atendimento, mas propaga o erro do provedor (usado no ambiente de teste). */
+export async function requestAIReply(
+  settings: AISettingsRow,
+  conversationHistory: ChatMessage[],
+  knowledgeCandidates: KnowledgeCandidate[] = [],
+  sendableFiles: SendableFileCandidate[] = []
+): Promise<AIReplyResult | null> {
+  const apiKey = decryptSecret(settings.apiKeyEncrypted);
+  const systemPrompt = settings.systemPrompt + buildKnowledgeContext(knowledgeCandidates) + buildSendableFilesContext(sendableFiles);
+  const tool = buildResponderTool(sendableFiles);
+  if (settings.provider === "OPENAI") return callOpenAI(settings, apiKey, conversationHistory, systemPrompt, tool);
+  if (settings.provider === "ANTHROPIC") return callAnthropic(settings, apiKey, conversationHistory, systemPrompt, tool);
+  return callOpenAICompatible(settings, apiKey, conversationHistory, systemPrompt, tool);
 }
 
 async function callOpenAI(

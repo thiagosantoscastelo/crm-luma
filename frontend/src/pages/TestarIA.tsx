@@ -1,0 +1,217 @@
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { FlaskConical, Paperclip, RotateCcw, Send, BookOpen, Loader2 } from "lucide-react";
+import { api, getApiErrorMessage } from "../api/client";
+import { AISettings } from "../types";
+import { PageHeader, Button, Card, Label, Select, Textarea, Badge, LoadingState, EmptyState, Switch } from "../components/ui";
+
+// Ambiente de teste da IA: mesma geracao do atendimento (prompt, base de conhecimento e arquivos),
+// sem enviar nada pelo WhatsApp e sem gravar mensagens no CRM.
+
+interface TestMessage {
+  role: "user" | "assistant";
+  content: string;
+  attachment?: string | null;
+  knowledgeUsed?: string[];
+  elapsedMs?: number;
+}
+
+interface TestReply {
+  text: string;
+  attachment: { id: string; fileName: string } | null;
+  knowledgeUsed: string[];
+  sendableFilesAvailable: number;
+  model: string;
+  elapsedMs: number;
+}
+
+export function TestarIA() {
+  const { data: ais, isLoading } = useQuery<AISettings[]>({
+    queryKey: ["ai-settings"],
+    queryFn: async () => (await api.get("/ai-settings")).data,
+  });
+
+  const [aiId, setAiId] = useState("");
+  const [messages, setMessages] = useState<TestMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [usePromptOverride, setUsePromptOverride] = useState(false);
+  const [promptOverride, setPromptOverride] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const selected = ais?.find((a) => a.id === aiId);
+
+  useEffect(() => {
+    if (!aiId && ais?.length) setAiId((ais.find((a) => a.active) ?? ais[0]).id);
+  }, [ais, aiId]);
+
+  useEffect(() => {
+    if (selected) setPromptOverride(selected.systemPrompt);
+  }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
+
+  const ask = useMutation({
+    mutationFn: async (history: TestMessage[]) =>
+      (
+        await api.post<TestReply>(`/ai-settings/${aiId}/test`, {
+          messages: history.map(({ role, content }) => ({ role, content })),
+          ...(usePromptOverride && promptOverride.trim() ? { systemPromptOverride: promptOverride } : {}),
+        })
+      ).data,
+    onSuccess: (reply) => {
+      setError(null);
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: reply.text, attachment: reply.attachment?.fileName ?? null, knowledgeUsed: reply.knowledgeUsed, elapsedMs: reply.elapsedMs },
+      ]);
+    },
+    onError: (err) => setError(getApiErrorMessage(err)),
+  });
+
+  function send(e: FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || !aiId || ask.isPending) return;
+    const next = [...messages, { role: "user" as const, content: text }];
+    setMessages(next);
+    setDraft("");
+    ask.mutate(next);
+  }
+
+  function retryLast() {
+    // Gera de novo a resposta para a ultima mensagem do cliente
+    const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+    if (lastUser < 0) return;
+    const history = messages.slice(0, lastUser + 1);
+    setMessages(history);
+    ask.mutate(history);
+  }
+
+  function reset() {
+    setMessages([]);
+    setError(null);
+  }
+
+  if (isLoading) return <LoadingState />;
+
+  return (
+    <div>
+      <PageHeader
+        title="Testar IA"
+        subtitle="Converse com a IA como se fosse um cliente. Nada é enviado pelo WhatsApp nem salvo nas conversas."
+        action={
+          <Button variant="secondary" onClick={reset} disabled={messages.length === 0}>
+            <RotateCcw size={16} /> Nova conversa
+          </Button>
+        }
+      />
+
+      {!ais?.length ? (
+        <EmptyState title="Nenhuma IA cadastrada" subtitle="Cadastre uma IA em Configurações para poder testar." icon={<FlaskConical size={28} />} />
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+          <Card className="flex h-[70vh] flex-col">
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              {messages.length === 0 && (
+                <p className="mt-10 text-center text-sm text-ink-400">Escreva abaixo a mensagem que um cliente mandaria no WhatsApp.</p>
+              )}
+              {messages.map((m, i) => (
+                <div key={i} className={`flex ${m.role === "user" ? "justify-start" : "justify-end"}`}>
+                  <div
+                    className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${
+                      m.role === "user" ? "bg-ink-100 text-ink-900" : "bg-ink-800 text-white"
+                    }`}
+                  >
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-60">{m.role === "user" ? "Cliente (teste)" : "IA"}</p>
+                    {m.content}
+                    {m.attachment && (
+                      <p className="mt-2 flex items-center gap-1 text-xs opacity-80">
+                        <Paperclip size={12} /> Enviaria o arquivo: {m.attachment}
+                      </p>
+                    )}
+                    {m.role === "assistant" && (
+                      <p className="mt-2 flex flex-wrap items-center gap-1 text-[11px] opacity-70">
+                        <BookOpen size={11} />
+                        {m.knowledgeUsed?.length ? `Base de conhecimento: ${m.knowledgeUsed.join(", ")}` : "Sem trechos da base de conhecimento"}
+                        {m.elapsedMs != null && ` · ${(m.elapsedMs / 1000).toFixed(1)}s`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {ask.isPending && (
+                <div className="flex justify-end">
+                  <div className="flex items-center gap-2 rounded-2xl bg-ink-100 px-4 py-2 text-sm text-ink-500">
+                    <Loader2 size={14} className="animate-spin" /> IA pensando...
+                  </div>
+                </div>
+              )}
+              {error && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {error}
+                  <button className="ml-2 underline" onClick={retryLast}>
+                    Tentar de novo
+                  </button>
+                </div>
+              )}
+              <div ref={endRef} />
+            </div>
+            <form onSubmit={send} className="flex gap-2 border-t border-ink-100 p-3">
+              <Textarea
+                rows={2}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) send(e);
+                }}
+                placeholder="Mensagem do cliente... (Enter envia, Shift+Enter quebra linha)"
+                className="flex-1"
+              />
+              <Button type="submit" disabled={!draft.trim() || ask.isPending}>
+                <Send size={16} /> Enviar
+              </Button>
+            </form>
+          </Card>
+
+          <div className="space-y-4">
+            <Card className="p-4">
+              <Label>IA a testar</Label>
+              <Select value={aiId} onChange={(e) => { setAiId(e.target.value); reset(); }}>
+                {ais.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} {a.whatsAppInstance ? `· ${a.whatsAppInstance.label}` : "· padrão"} {a.active ? "" : "(inativa)"}
+                  </option>
+                ))}
+              </Select>
+              {selected && (
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                  <Badge>{selected.provider}</Badge>
+                  <Badge>{selected.model}</Badge>
+                  <Badge>temp. {selected.temperature}</Badge>
+                  {!selected.active && <Badge color="#B45309">inativa no atendimento</Badge>}
+                </div>
+              )}
+              <button className="mt-3 text-xs text-ink-500 underline" onClick={retryLast} disabled={ask.isPending || !messages.some((m) => m.role === "user")}>
+                Gerar outra resposta para a última mensagem
+              </button>
+            </Card>
+
+            <Card className="p-4">
+              <div className="flex items-center justify-between">
+                <Label>Testar outro prompt (sem salvar)</Label>
+                <Switch checked={usePromptOverride} onChange={() => setUsePromptOverride((v) => !v)} />
+              </div>
+              <p className="mb-2 text-xs text-ink-500">
+                Ligado, o teste usa o texto abaixo no lugar do prompt salvo. Para valer no atendimento, copie o texto para a IA em Configurações.
+              </p>
+              <Textarea rows={12} value={promptOverride} onChange={(e) => setPromptOverride(e.target.value)} disabled={!usePromptOverride} />
+            </Card>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
