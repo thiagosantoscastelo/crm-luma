@@ -83,9 +83,72 @@ async function resolveInboundMedia(
   return { type: mediaType, mediaUrl: saved.relativeUrl, transcript };
 }
 
+const OWN_MESSAGE_SETTLE_MS = 4000; // tempo para o CRM gravar o id das mensagens que ele mesmo enviou
+const OWN_MESSAGE_MATCH_WINDOW_MS = 2 * 60_000;
+
+/**
+ * Mensagem enviada pelo proprio numero (fromMe): respostas digitadas no app do WhatsApp.
+ * As que o CRM envia tambem voltam por aqui, entao so registra o que ainda nao existe.
+ */
+async function handleOwnMessage(instanceName: string | undefined, data: EvolutionMessageData, phone: string) {
+  const evolutionId = data.key?.id;
+  await new Promise((r) => setTimeout(r, OWN_MESSAGE_SETTLE_MS));
+  if (evolutionId && (await prisma.message.findFirst({ where: { evolutionMessageId: evolutionId }, select: { id: true } }))) return;
+
+  const client = await prisma.client.findUnique({ where: { phone } });
+  const text = extractText(data);
+  if (client) {
+    // Enviada pelo CRM sem o id ter sido gravado: casa pelo conteudo recente e anota o id
+    const recent = await prisma.message.findFirst({
+      where: {
+        direction: "OUTBOUND",
+        evolutionMessageId: null,
+        createdAt: { gte: new Date(Date.now() - OWN_MESSAGE_MATCH_WINDOW_MS) },
+        conversation: { clientId: client.id },
+        ...(text ? { content: text } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (recent) {
+      if (evolutionId) await prisma.message.update({ where: { id: recent.id }, data: { evolutionMessageId: evolutionId } });
+      return;
+    }
+  }
+
+  const instance = instanceName ? await resolveInstanceByName(instanceName) : null;
+  const media = await resolveInboundMedia(instance, data);
+  if (!text && !media) return; // reacoes, protocolos e afins
+
+  const owner = client ?? (await prisma.client.create({ data: { name: phone, phone } }));
+  const { conversation } = await findOrCreateOpenConversation(owner.id, phone, instance?.instanceId ?? null);
+
+  const message = await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      direction: "OUTBOUND",
+      type: media?.type ?? "TEXT",
+      content: text || media?.transcript || "",
+      mediaUrl: media?.mediaUrl,
+      status: "SENT",
+      sender: "HUMAN",
+      evolutionMessageId: evolutionId,
+      instanceId: instance?.instanceId ?? undefined,
+    },
+  });
+
+  await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+  await publishEvent({ type: "message", conversationId: conversation.id, message });
+}
+
 async function handleInboundMessage(instanceName: string | undefined, data: EvolutionMessageData) {
   const phone = extractPhone(data.key?.remoteJid);
-  if (!phone || data.key?.fromMe) return;
+  if (!phone) return;
+  if (data.key?.fromMe) {
+    // Em segundo plano: a espera para deduplicar nao pode segurar a resposta do webhook
+    handleOwnMessage(instanceName, data, phone).catch((err) => logger.error({ err }, "Erro ao registrar mensagem enviada pelo app do WhatsApp"));
+    return;
+  }
 
   const instance = instanceName ? await resolveInstanceByName(instanceName) : null;
   const text = extractText(data);
