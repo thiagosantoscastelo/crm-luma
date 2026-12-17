@@ -9,6 +9,8 @@ import { searchRelevantChunks } from "./knowledgeBase";
 import { UPLOADS_DIR } from "./mediaStorage";
 import { publishEvent } from "./eventBus";
 import { trackFunnelStageChanged } from "./metaAds";
+import { env } from "../config/env";
+import { getFupsStageId } from "./funnelStages";
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = { png: "image/png", webp: "image/webp", gif: "image/gif", jpg: "image/jpeg", jpeg: "image/jpeg" };
 
@@ -210,6 +212,9 @@ async function executeAction(action: Action, event: AutomationEvent) {
     case "start_followup": {
       const followUp = await prisma.followUp.findUnique({ where: { id: action.followUpId } });
       if (!followUp) return;
+      const lead = await prisma.client.findUnique({ where: { id: event.clientId }, select: { createdAt: true, funnelStageId: true } });
+      if (!lead || lead.createdAt < env.followUpLeadsSince) return; // lead antigo: nao recebe follow-up
+      if (lead.funnelStageId !== (await getFupsStageId())) return; // follow-up so roda na etapa FUPs
       const existing = await prisma.followUpRun.findFirst({
         where: { followUpId: action.followUpId, clientId: event.clientId, status: { in: ["RUNNING", "PAUSED"] } },
       });

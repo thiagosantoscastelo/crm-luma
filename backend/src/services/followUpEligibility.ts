@@ -11,13 +11,16 @@ export interface NoResponseCandidate {
   hasActiveService: boolean;
   /** Nome da etapa do funil em que o cliente esta, se houver. */
   funnelStageName: string | null;
-  /** Quando comecou o ultimo follow-up "sem resposta" (de qualquer follow-up) deste cliente. */
-  lastNoResponseRunAt: Date | null;
-  /** Quando o cliente mandou a ultima mensagem (em qualquer conversa). */
-  lastInboundAt: Date | null;
+  /** Quando ESTE follow-up comecou pela ultima vez para este cliente. */
+  lastRunOfThisFollowUpAt: Date | null;
+  /**
+   * Ultima interacao real na conversa: mensagem do cliente ou da atendente (em qualquer conversa).
+   * Mensagens de automacao/follow-up nao contam.
+   */
+  lastInteractionAt: Date | null;
 }
 
-export type NoResponseSkipReason = "ia_desligada" | "ja_e_cliente" | "sem_resposta_desde_o_ultimo_follow_up";
+export type NoResponseSkipReason = "ia_desligada" | "ja_e_cliente" | "ja_enviado_neste_silencio";
 
 const ACTIVE_CLIENT_STAGE_NAMES = ["cliente ativo", "clientes ativos"];
 
@@ -35,19 +38,21 @@ export function isActiveClientStage(stageName: string | null): boolean {
 }
 
 /**
- * Devolve o motivo para NAO iniciar um follow-up "sem resposta" para este cliente,
+ * Devolve o motivo para NAO iniciar este follow-up "sem resposta" para o cliente,
  * ou null quando ele pode receber.
  *
- * Um cliente recebe no maximo uma sequencia "sem resposta" a cada vez que fica em silencio:
- * depois de um follow-up desse tipo, so recebe outro se tiver respondido depois que ele comecou.
- * Para insistir mais vezes, use mais passos dentro do mesmo follow-up.
+ * Cada follow-up "sem resposta" e enviado no maximo uma vez a cada silencio do cliente:
+ * so volta a valer depois que o cliente responder ou a atendente retomar a conversa.
+ * Varios follow-ups (Fup 1, Fup 2, Fup 3) formam uma sequencia: o worker inicia um por vez,
+ * e o tempo do proximo conta a partir da mensagem do anterior.
  */
 export function noResponseSkipReason(c: NoResponseCandidate): NoResponseSkipReason | null {
   if (!c.aiEnabled) return "ia_desligada";
   if (c.hasActiveService || isActiveClientStage(c.funnelStageName)) return "ja_e_cliente";
-  if (c.lastNoResponseRunAt) {
-    const repliedSince = c.lastInboundAt !== null && c.lastInboundAt.getTime() > c.lastNoResponseRunAt.getTime();
-    if (!repliedSince) return "sem_resposta_desde_o_ultimo_follow_up";
+  if (c.lastRunOfThisFollowUpAt) {
+    const resumedSince =
+      c.lastInteractionAt !== null && c.lastInteractionAt.getTime() > c.lastRunOfThisFollowUpAt.getTime();
+    if (!resumedSince) return "ja_enviado_neste_silencio";
   }
   return null;
 }

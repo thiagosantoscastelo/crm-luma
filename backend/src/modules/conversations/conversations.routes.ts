@@ -11,6 +11,7 @@ import { cancelPendingFollowUpsForClient } from "../../services/automationEngine
 import { publishEvent } from "../../services/eventBus";
 import { findOrCreateOpenConversation } from "../../services/conversationHelper";
 import { logAudit } from "../../services/auditLog";
+import { returnFromFupsOnAgentReply } from "../../services/fupsFlow";
 
 const MEDIA_TYPE_TO_MESSAGE_TYPE = { image: "IMAGE", video: "VIDEO", audio: "AUDIO", document: "DOCUMENT" } as const;
 
@@ -113,6 +114,9 @@ conversationsRouter.post("/:id/messages", async (req, res) => {
 
   await publishEvent({ type: "message", conversationId: conversation.id, message });
 
+  // Atendente retomou a conversa: card sai de FUPs e volta para "Novo Lead".
+  if (result.success) await returnFromFupsOnAgentReply(conversation.clientId);
+
   if (!result.success) {
     throw new AppError(`Falha ao enviar mensagem: ${result.errorMessage}`, 502, { message });
   }
@@ -155,6 +159,9 @@ conversationsRouter.post("/:id/messages/media", upload.single("file"), async (re
   await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
 
   await publishEvent({ type: "message", conversationId: conversation.id, message });
+
+  // Atendente retomou a conversa: card sai de FUPs e volta para "Novo Lead".
+  if (result.success) await returnFromFupsOnAgentReply(conversation.clientId);
 
   if (!result.success) {
     throw new AppError(`Falha ao enviar midia: ${result.errorMessage}`, 502, { message });

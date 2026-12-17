@@ -23,6 +23,8 @@ export const env = {
   appBaseUrl: process.env.APP_BASE_URL ?? "",
   // Versao da Graph API da Meta usada pela integracao Meta Ads (Conversions API / Publicos)
   metaGraphApiVersion: process.env.META_GRAPH_API_VERSION ?? "v27.0",
+  // Follow-ups so disparam para leads (clientes) criados a partir desta data. Leads antigos sao ignorados.
+  followUpLeadsSince: new Date(process.env.FOLLOWUP_LEADS_SINCE ?? "2026-12-15T00:00:00-03:00"),
   // Numero(s) de WhatsApp que recebem o aviso de nova adesao a plano, separados por virgula (opcional)
   signupAlertPhones: (process.env.SIGNUP_ALERT_PHONE ?? "")
     .split(",")

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../../config/prisma";
 import { logger } from "../../config/logger";
 import { runAutomationsForEvent, cancelPendingFollowUpsForClient } from "../../services/automationEngine";
+import { returnFromFupsOnAgentReply } from "../../services/fupsFlow";
 import { getBase64FromMediaMessage } from "../../services/evolution";
 import { resolveInstanceByName, InstanceCredentials } from "../../services/whatsappInstances";
 import { saveBase64ToUploads } from "../../services/mediaStorage";
@@ -139,6 +140,9 @@ async function handleOwnMessage(instanceName: string | undefined, data: Evolutio
 
   await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
   await publishEvent({ type: "message", conversationId: conversation.id, message });
+
+  // Atendente respondeu pelo app do WhatsApp: card sai de FUPs e volta para "Novo Lead".
+  await returnFromFupsOnAgentReply(owner.id);
 }
 
 async function handleInboundMessage(instanceName: string | undefined, data: EvolutionMessageData) {

@@ -7,6 +7,12 @@ import { resolveInstanceByPurpose } from "../services/whatsappInstances";
 import { findOrCreateOpenConversation } from "../services/conversationHelper";
 import { publishEvent } from "../services/eventBus";
 import { noResponseSkipReason } from "../services/followUpEligibility";
+import { env } from "../config/env";
+import { getFupsStageId } from "../services/funnelStages";
+import { moveClientToStage } from "../services/fupsFlow";
+
+// So leads criados a partir da data de corte recebem follow-up.
+const newLeadsOnly = () => ({ createdAt: { gte: env.followUpLeadsSince } });
 
 interface FollowUpStep {
   message: string;
@@ -36,12 +42,16 @@ function noResponseThresholdHours(config: any): number {
   return amount;
 }
 
-async function findEligibleClientsForNoResponse(hours: number): Promise<{ clientId: string; conversationId: string }[]> {
+async function findEligibleClientsForNoResponse(
+  followUpId: string,
+  hours: number
+): Promise<{ clientId: string; conversationId: string }[]> {
   const threshold = new Date(Date.now() - hours * 60 * 60 * 1000);
   const conversations = await prisma.conversation.findMany({
     where: {
       status: { in: ["ABERTA", "PENDENTE"] },
       lastMessageAt: { lte: threshold },
+      client: newLeadsOnly(),
     },
     include: { messages: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
@@ -50,7 +60,7 @@ async function findEligibleClientsForNoResponse(hours: number): Promise<{ client
   if (silent.length === 0) return [];
 
   const clientIds = [...new Set(silent.map((c) => c.clientId))];
-  const [clients, clientConversations, lastInbound, lastRuns] = await Promise.all([
+  const [clients, clientConversations, lastInteraction, lastRuns] = await Promise.all([
     prisma.client.findMany({
       where: { id: { in: clientIds } },
       select: {
@@ -63,25 +73,30 @@ async function findEligibleClientsForNoResponse(hours: number): Promise<{ client
     prisma.conversation.findMany({ where: { clientId: { in: clientIds } }, select: { id: true, clientId: true } }),
     prisma.message.groupBy({
       by: ["conversationId"],
-      where: { direction: "INBOUND", conversation: { clientId: { in: clientIds } } },
+      // interacao real: mensagem do cliente ou da atendente, pelo CRM ou pelo app do WhatsApp
+      // (follow-up, automacao e IA nao contam)
+      where: {
+        conversation: { clientId: { in: clientIds } },
+        OR: [{ direction: "INBOUND" }, { direction: "OUTBOUND", sender: "HUMAN" }],
+      },
       _max: { createdAt: true },
     }),
     prisma.followUpRun.groupBy({
       by: ["clientId"],
-      where: { clientId: { in: clientIds }, followUp: { triggerType: "NO_RESPONSE" } },
+      where: { clientId: { in: clientIds }, followUpId },
       _max: { createdAt: true },
     }),
   ]);
 
   const clientById = new Map(clients.map((c) => [c.id, c]));
   const conversationClient = new Map(clientConversations.map((c) => [c.id, c.clientId]));
-  const lastInboundByClient = new Map<string, Date>();
-  for (const row of lastInbound) {
+  const lastInteractionByClient = new Map<string, Date>();
+  for (const row of lastInteraction) {
     const clientId = conversationClient.get(row.conversationId);
     const at = row._max.createdAt;
     if (!clientId || !at) continue;
-    const current = lastInboundByClient.get(clientId);
-    if (!current || at > current) lastInboundByClient.set(clientId, at);
+    const current = lastInteractionByClient.get(clientId);
+    if (!current || at > current) lastInteractionByClient.set(clientId, at);
   }
   const lastRunByClient = new Map(lastRuns.map((r) => [r.clientId, r._max.createdAt]));
 
@@ -92,8 +107,8 @@ async function findEligibleClientsForNoResponse(hours: number): Promise<{ client
       aiEnabled: conversation.aiEnabled,
       hasActiveService: (client?.clientServices.length ?? 0) > 0,
       funnelStageName: client?.funnelStage?.name ?? null,
-      lastNoResponseRunAt: lastRunByClient.get(conversation.clientId) ?? null,
-      lastInboundAt: lastInboundByClient.get(conversation.clientId) ?? null,
+      lastRunOfThisFollowUpAt: lastRunByClient.get(conversation.clientId) ?? null,
+      lastInteractionAt: lastInteractionByClient.get(conversation.clientId) ?? null,
     });
     if (reason) {
       logger.debug({ clientId: conversation.clientId, reason }, "Follow-up sem resposta ignorado");
@@ -107,53 +122,108 @@ async function findEligibleClientsForNoResponse(hours: number): Promise<{ client
 async function findEligibleClientsForStuckInStage(funnelStageId: string, days: number): Promise<{ clientId: string }[]> {
   const threshold = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const clients = await prisma.client.findMany({
-    where: { funnelStageId, updatedAt: { lte: threshold } },
+    where: { funnelStageId, updatedAt: { lte: threshold }, ...newLeadsOnly() },
     select: { id: true },
   });
   return clients.map((c) => ({ clientId: c.id }));
 }
 
-async function findEligibleClientsForTag(tagId: string): Promise<{ clientId: string }[]> {
-  const rows = await prisma.clientTag.findMany({ where: { tagId }, select: { clientId: true } });
+async function findEligibleClientsForTag(tagId: string, fupsStageId: string): Promise<{ clientId: string }[]> {
+  const rows = await prisma.clientTag.findMany({
+    where: { tagId, client: { ...newLeadsOnly(), funnelStageId: fupsStageId } },
+    select: { clientId: true },
+  });
   return rows.map((r) => ({ clientId: r.clientId }));
+}
+
+async function hasActiveRun(clientId: string): Promise<boolean> {
+  const run = await prisma.followUpRun.findFirst({
+    where: { clientId, status: { in: ["RUNNING", "PAUSED"] } },
+    select: { id: true },
+  });
+  return !!run;
+}
+
+async function createRun(followUpId: string, clientId: string, conversationId?: string) {
+  await prisma.followUpRun.create({
+    data: { followUpId, clientId, conversationId, currentStep: 0, status: "RUNNING", nextRunAt: new Date() },
+  });
 }
 
 async function scanAndStartRuns() {
   const followUps = await prisma.followUp.findMany({ where: { active: true } });
+  if (followUps.length === 0) return;
 
-  for (const followUp of followUps) {
+  const fupsStageId = await getFupsStageId();
+  // Clientes que ja ganharam um follow-up nesta rodada: recebem um por vez, nunca varios juntos.
+  const startedNow = new Set<string>();
+
+  // Follow-ups "sem resposta" do menor para o maior tempo: Fup 1, depois Fup 2, depois Fup 3.
+  // O tempo de cada um conta a partir da ultima mensagem enviada (inclusive a do follow-up anterior).
+  const noResponse = followUps
+    .filter((f) => f.triggerType === "NO_RESPONSE")
+    .sort((a, b) => noResponseThresholdHours(a.triggerConfig as any) - noResponseThresholdHours(b.triggerConfig as any));
+
+  for (const followUp of noResponse) {
+    const candidates = await findEligibleClientsForNoResponse(followUp.id, noResponseThresholdHours(followUp.triggerConfig as any));
+    for (const candidate of candidates) {
+      if (startedNow.has(candidate.clientId) || (await hasActiveRun(candidate.clientId))) continue;
+      const client = await prisma.client.findUnique({ where: { id: candidate.clientId }, select: { funnelStageId: true } });
+      if (!client) continue;
+      // Cliente parou de responder (em qualquer etapa): o card vai para FUPs e o follow-up roda la.
+      if (client.funnelStageId !== fupsStageId) {
+        await moveClientToStage(candidate.clientId, fupsStageId);
+        logger.info({ clientId: candidate.clientId }, "Cliente sem resposta movido para FUPs");
+      }
+      await createRun(followUp.id, candidate.clientId, candidate.conversationId);
+      startedNow.add(candidate.clientId);
+    }
+  }
+
+  // Demais gatilhos: so iniciam para clientes que ja estao na etapa FUPs.
+  for (const followUp of followUps.filter((f) => f.triggerType !== "NO_RESPONSE")) {
     const config = followUp.triggerConfig as any;
-    let candidates: { clientId: string; conversationId?: string }[] = [];
-
-    if (followUp.triggerType === "NO_RESPONSE") {
-      candidates = await findEligibleClientsForNoResponse(noResponseThresholdHours(config));
-    } else if (followUp.triggerType === "STUCK_IN_STAGE") {
+    let candidates: { clientId: string }[] = [];
+    if (followUp.triggerType === "STUCK_IN_STAGE") {
+      if (config.funnelStageId !== fupsStageId) continue;
       candidates = await findEligibleClientsForStuckInStage(config.funnelStageId, config.days);
     } else if (followUp.triggerType === "AFTER_TAG") {
-      candidates = await findEligibleClientsForTag(config.tagId);
+      candidates = await findEligibleClientsForTag(config.tagId, fupsStageId);
     }
-
     for (const candidate of candidates) {
-      const canStart = await canStartNewRun(followUp.id, candidate.clientId);
-      if (!canStart) continue;
-
-      await prisma.followUpRun.create({
-        data: {
-          followUpId: followUp.id,
-          clientId: candidate.clientId,
-          conversationId: candidate.conversationId,
-          currentStep: 0,
-          status: "RUNNING",
-          nextRunAt: new Date(),
-        },
-      });
+      if (startedNow.has(candidate.clientId)) continue;
+      if (!(await canStartNewRun(followUp.id, candidate.clientId))) continue;
+      await createRun(followUp.id, candidate.clientId);
+      startedNow.add(candidate.clientId);
     }
   }
 }
 
+/** Leads anteriores a data de corte nao recebem follow-up. */
+async function stopRunsForOldLeads() {
+  const { count } = await prisma.followUpRun.updateMany({
+    where: { status: { in: ["RUNNING", "PAUSED"] }, client: { createdAt: { lt: env.followUpLeadsSince } } },
+    data: { status: "STOPPED", nextRunAt: null },
+  });
+  if (count > 0) logger.info({ count }, "Follow-ups de leads antigos interrompidos");
+}
+
+/** Card saiu de FUPs (manualmente ou por automacao): o follow-up para. */
+async function stopRunsOutsideFups() {
+  const fupsStageId = await getFupsStageId();
+  const { count } = await prisma.followUpRun.updateMany({
+    where: {
+      status: { in: ["RUNNING", "PAUSED"] },
+      client: { OR: [{ funnelStageId: null }, { funnelStageId: { not: fupsStageId } }] },
+    },
+    data: { status: "STOPPED", nextRunAt: null },
+  });
+  if (count > 0) logger.info({ count }, "Follow-ups interrompidos: card fora da etapa FUPs");
+}
+
 async function processDueRuns() {
   const dueRuns = await prisma.followUpRun.findMany({
-    where: { status: "RUNNING", nextRunAt: { lte: new Date() } },
+    where: { status: "RUNNING", nextRunAt: { lte: new Date() }, client: { ...newLeadsOnly(), funnelStageId: await getFupsStageId() } },
     include: { followUp: true, client: true },
   });
   if (dueRuns.length === 0) return;
@@ -223,6 +293,8 @@ async function processDueRuns() {
 export const followUpWorker = new Worker(
   "follow-ups",
   async () => {
+    await stopRunsForOldLeads();
+    await stopRunsOutsideFups();
     await scanAndStartRuns();
     await processDueRuns();
   },
