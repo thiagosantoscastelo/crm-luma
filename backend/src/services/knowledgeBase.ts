@@ -5,7 +5,8 @@ import { PDFParse } from "pdf-parse";
 import { prisma } from "../config/prisma";
 import { decryptSecret } from "./crypto";
 import { logger } from "../config/logger";
-import { UPLOADS_DIR } from "./mediaStorage";
+import { UPLOADS_DIR, saveBufferToUploads } from "./mediaStorage";
+import { APPROVED_REPLY_TAG } from "./aiProvider";
 
 const EMBEDDING_MODEL = "text-embedding-3-small";
 const CHUNK_SIZE = 800;
@@ -100,6 +101,56 @@ export async function processDocument(documentId: string): Promise<void> {
     logger.error({ err: message, documentId }, "Falha ao processar documento da base de conhecimento");
     await prisma.knowledgeDocument.update({ where: { id: documentId }, data: { status: "FAILED", errorMessage: message.slice(0, 500) } });
   }
+}
+
+export interface ApprovedReplyInput {
+  question: string;
+  answer: string;
+  context: Array<{ role: "user" | "assistant"; content: string }>;
+  attachments: string[];
+  aiSettingsId: string;
+}
+
+/**
+ * Guarda uma resposta corrigida no Testar IA como documento da base de conhecimento. Fica num trecho
+ * unico (pergunta e resposta juntas) indexado pela pergunta do cliente, para a busca trazer o exemplo
+ * inteiro quando alguem perguntar algo parecido.
+ */
+export async function createApprovedReplyDocument(input: ApprovedReplyInput): Promise<{ id: string; fileName: string }> {
+  const apiKey = await getAuxOpenAIKey();
+  if (!apiKey) throw new Error("Nenhuma chave da OpenAI configurada para a base de conhecimento (Configurações → Inteligência Artificial)");
+
+  const contextText = input.context
+    .map((m) => `${m.role === "user" ? "Cliente" : "Atendente"}: ${m.content}`)
+    .join("\n");
+  const content = [
+    `${APPROVED_REPLY_TAG} (modelo de resposta para perguntas parecidas)`,
+    contextText ? `Conversa antes da pergunta:\n${contextText}` : "",
+    `Pergunta do cliente: ${input.question}`,
+    `Resposta aprovada: ${input.answer}`,
+    input.attachments.length ? `Arquivos enviados junto: ${input.attachments.join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const [embedding] = await embedTexts([`Pergunta do cliente: ${input.question}`], apiKey);
+  const title = input.question.replace(/\s+/g, " ").trim().slice(0, 60);
+  const fileName = `Resposta aprovada - ${title}.txt`;
+  const buffer = Buffer.from(content, "utf-8");
+  const saved = saveBufferToUploads(buffer, "text/plain", fileName);
+
+  const doc = await prisma.knowledgeDocument.create({
+    data: {
+      fileName,
+      mimeType: "text/plain",
+      fileUrl: saved.relativeUrl,
+      sizeBytes: buffer.length,
+      status: "READY",
+      aiLinks: { create: [{ aiSettingsId: input.aiSettingsId }] },
+      chunks: { create: [{ content, embedding, chunkIndex: 0 }] },
+    },
+  });
+  return { id: doc.id, fileName };
 }
 
 function cosineSimilarity(a: number[], b: number[]): number {

@@ -47,6 +47,9 @@ type AISettingsRow = {
 
 const TOOL_NAME = "responder_cliente";
 
+/** Marca dos exemplos salvos pelo Testar IA na base de conhecimento. */
+export const APPROVED_REPLY_TAG = "RESPOSTA APROVADA PELA EQUIPE";
+
 // IA especifica da instancia da conversa tem prioridade; sem uma, cai na IA padrao (sem numero vinculado).
 export async function resolveActiveAISettings(instanceId: string | null): Promise<AISettingsRow | null> {
   if (instanceId) {
@@ -59,7 +62,12 @@ export async function resolveActiveAISettings(instanceId: string | null): Promis
 function buildKnowledgeContext(candidates: KnowledgeCandidate[]): string {
   if (candidates.length === 0) return "";
   const items = candidates.map((c) => `[id: ${c.id}] ${c.fileName}\n${c.content}`).join("\n\n---\n\n");
-  return `\n\nContexto da base de conhecimento (use para responder com precisão — isto é só referência, nunca é um arquivo pra anexar):\n${items}`;
+  const approvedGuide = candidates.some((c) => c.content.includes(APPROVED_REPLY_TAG))
+    ? `\nTrechos marcados "${APPROVED_REPLY_TAG}" são respostas corrigidas pela equipe. Quando a mensagem do cliente for parecida com a pergunta de um deles, ` +
+      `responda seguindo a resposta aprovada: mesmas informações, mesmo tom e mesmo formato, adaptando só o que a conversa atual exigir ` +
+      `(nome do cliente, detalhes já ditos). Se ela cita arquivos enviados junto, envie os mesmos quando estiverem na lista de arquivos.`
+    : "";
+  return `\n\nContexto da base de conhecimento (use para responder com precisão — isto é só referência, nunca é um arquivo pra anexar):${approvedGuide}\n${items}`;
 }
 
 function buildSendableFilesContext(files: SendableFileCandidate[]): string {

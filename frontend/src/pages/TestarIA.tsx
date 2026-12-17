@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { FlaskConical, Paperclip, RotateCcw, Send, BookOpen, Loader2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FlaskConical, Paperclip, RotateCcw, Send, BookOpen, Loader2, Pencil, CheckCircle2 } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
 import { AISettings } from "../types";
 import { PageHeader, Button, Card, Label, Select, Textarea, Badge, LoadingState, EmptyState, Switch } from "../components/ui";
@@ -14,6 +14,8 @@ interface TestMessage {
   attachments?: string[];
   knowledgeUsed?: string[];
   elapsedMs?: number;
+  /** Resposta corrigida e salva na base de conhecimento */
+  savedToKnowledge?: boolean;
 }
 
 interface TestReply {
@@ -37,7 +39,11 @@ export function TestarIA() {
   const [usePromptOverride, setUsePromptOverride] = useState(false);
   const [promptOverride, setPromptOverride] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editText, setEditText] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
 
   const selected = ais?.find((a) => a.id === aiId);
 
@@ -93,6 +99,43 @@ export function TestarIA() {
   function reset() {
     setMessages([]);
     setError(null);
+    setEditingIndex(null);
+  }
+
+  // Salva a resposta corrigida como exemplo na base de conhecimento da IA testada
+  const saveApproved = useMutation({
+    mutationFn: async ({ index, text }: { index: number; text: string }) => {
+      const before = messages.slice(0, index);
+      const questionIndex = before.map((m) => m.role).lastIndexOf("user");
+      if (questionIndex < 0) throw new Error("Não há mensagem do cliente antes desta resposta");
+      await api.post(`/ai-settings/${aiId}/approved-replies`, {
+        question: before[questionIndex].content,
+        answer: text,
+        context: before.slice(Math.max(0, questionIndex - 4), questionIndex).map(({ role, content }) => ({ role, content })),
+        attachments: messages[index].attachments ?? [],
+      });
+    },
+    onSuccess: (_data, { index, text }) => {
+      setMessages((prev) => prev.map((m, i) => (i === index ? { ...m, content: text, savedToKnowledge: true } : m)));
+      setEditingIndex(null);
+      setEditError(null);
+      queryClient.invalidateQueries({ queryKey: ["knowledge-documents"] });
+    },
+    onError: (err) => setEditError(getApiErrorMessage(err)),
+    meta: { skipGlobalErrorToast: true },
+  });
+
+  function startEdit(index: number) {
+    setEditingIndex(index);
+    setEditText(messages[index].content);
+    setEditError(null);
+  }
+
+  function applyEditOnlyHere() {
+    if (editingIndex === null || !editText.trim()) return;
+    const text = editText.trim();
+    setMessages((prev) => prev.map((m, i) => (i === editingIndex ? { ...m, content: text } : m)));
+    setEditingIndex(null);
   }
 
   if (isLoading) return <LoadingState />;
@@ -101,7 +144,7 @@ export function TestarIA() {
     <div>
       <PageHeader
         title="Testar IA"
-        subtitle="Converse com a IA como se fosse um cliente. Nada é enviado pelo WhatsApp nem salvo nas conversas."
+        subtitle="Converse com a IA como se fosse um cliente. Nada é enviado pelo WhatsApp. Corrija uma resposta em “Editar resposta” e salve na base de conhecimento para a IA responder assim nas próximas vezes."
         action={
           <Button variant="secondary" onClick={reset} disabled={messages.length === 0}>
             <RotateCcw size={16} /> Nova conversa
@@ -126,7 +169,36 @@ export function TestarIA() {
                     }`}
                   >
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-60">{m.role === "user" ? "Cliente (teste)" : "IA"}</p>
-                    {m.content}
+                    {editingIndex === i ? (
+                      <div className="space-y-2">
+                        <textarea
+                          value={editText}
+                          onChange={(e) => setEditText(e.target.value)}
+                          rows={Math.min(14, Math.max(4, editText.split("\n").length + 1))}
+                          className="w-full rounded-lg border border-white/30 bg-white p-2 text-sm text-ink-950 focus:outline-none"
+                          autoFocus
+                        />
+                        {editError && <p className="rounded bg-red-50 p-2 text-xs text-red-700">{editError}</p>}
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() => saveApproved.mutate({ index: i, text: editText.trim() })}
+                            disabled={!editText.trim() || saveApproved.isPending}
+                            className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-ink-900 hover:bg-ink-50 disabled:opacity-60"
+                          >
+                            {saveApproved.isPending ? <Loader2 size={12} className="animate-spin" /> : <BookOpen size={12} />}
+                            Salvar na base de conhecimento
+                          </button>
+                          <button onClick={applyEditOnlyHere} className="rounded-lg border border-white/40 px-3 py-1.5 text-xs hover:bg-white/10">
+                            Só neste teste
+                          </button>
+                          <button onClick={() => setEditingIndex(null)} className="rounded-lg px-3 py-1.5 text-xs opacity-80 hover:bg-white/10">
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      m.content
+                    )}
                     {m.attachments?.map((name) => (
                       <p key={name} className="mt-2 flex items-center gap-1 text-xs opacity-80">
                         <Paperclip size={12} /> Enviaria o arquivo: {name}
@@ -138,6 +210,18 @@ export function TestarIA() {
                         {m.knowledgeUsed?.length ? `Base de conhecimento: ${m.knowledgeUsed.join(", ")}` : "Sem trechos da base de conhecimento"}
                         {m.elapsedMs != null && ` · ${(m.elapsedMs / 1000).toFixed(1)}s`}
                       </p>
+                    )}
+                    {m.role === "assistant" && editingIndex !== i && (
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px]">
+                        <button onClick={() => startEdit(i)} className="inline-flex items-center gap-1 underline opacity-80 hover:opacity-100">
+                          <Pencil size={11} /> Editar resposta
+                        </button>
+                        {m.savedToKnowledge && (
+                          <span className="inline-flex items-center gap-1 text-emerald-300">
+                            <CheckCircle2 size={11} /> Salva na base de conhecimento
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>

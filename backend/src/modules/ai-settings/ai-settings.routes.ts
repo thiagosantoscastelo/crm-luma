@@ -10,6 +10,7 @@ import { logAudit } from "../../services/auditLog";
 import { requestAIReply } from "../../services/aiProvider";
 import { buildAIContext } from "../../services/automationEngine";
 import { reconcileAttachments } from "../../services/fileMatching";
+import { createApprovedReplyDocument } from "../../services/knowledgeBase";
 
 export const aiSettingsRouter = Router();
 aiSettingsRouter.use(authenticate);
@@ -210,6 +211,32 @@ aiSettingsRouter.post("/:id/test", requireRole("ADMIN"), async (req, res) => {
     model: settings.model,
     elapsedMs: Date.now() - started,
   });
+});
+
+// Resposta corrigida no Testar IA vira exemplo na base de conhecimento desta IA.
+const approvedReplySchema = z.object({
+  question: z.string().trim().min(1).max(4000),
+  answer: z.string().trim().min(1).max(4000),
+  context: z
+    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) }))
+    .max(6)
+    .default([]),
+  attachments: z.array(z.string().max(200)).max(3).default([]),
+});
+
+aiSettingsRouter.post("/:id/approved-replies", requireRole("ADMIN"), async (req, res) => {
+  const data = approvedReplySchema.parse(req.body);
+  const settings = await prisma.aISettings.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!settings) throw new AppError("IA não encontrada", 404);
+  let doc;
+  try {
+    doc = await createApprovedReplyDocument({ ...data, aiSettingsId: settings.id });
+  } catch (err) {
+    const detail = axios.isAxiosError(err) ? JSON.stringify(err.response?.data ?? err.message) : err instanceof Error ? err.message : String(err);
+    throw new AppError(`Não foi possível salvar na base de conhecimento: ${detail.slice(0, 300)}`, 422);
+  }
+  await logAudit(req.user!.sub, "create", "KnowledgeDocument", doc.id, { fileName: doc.fileName, source: "testar-ia" });
+  res.status(201).json(doc);
 });
 
 aiSettingsRouter.delete("/:id", requireRole("ADMIN"), async (req, res) => {
