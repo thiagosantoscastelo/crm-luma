@@ -7,6 +7,8 @@ export interface User {
   role: UserRole;
   active: boolean;
   createdAt: string;
+  // true quando a sessao foi aberta com a senha padrao antiga: o painel exige a troca
+  mustChangePassword?: boolean;
 }
 
 export interface Tag {

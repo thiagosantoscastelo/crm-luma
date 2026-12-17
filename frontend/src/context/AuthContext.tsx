@@ -6,6 +6,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -42,6 +43,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function changePassword(currentPassword: string, newPassword: string) {
+    try {
+      const res = await api.post("/auth/change-password", { currentPassword, newPassword });
+      localStorage.setItem(TOKEN_KEY, res.data.token);
+      localStorage.setItem(REFRESH_TOKEN_KEY, res.data.refreshToken);
+      setUser((current) => (current ? { ...current, mustChangePassword: false } : current));
+    } catch (err) {
+      throw new Error(getApiErrorMessage(err));
+    }
+  }
+
   function logout() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
@@ -49,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.href = "/login";
   }
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, changePassword, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

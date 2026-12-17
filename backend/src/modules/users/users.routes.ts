@@ -6,8 +6,11 @@ import { prisma } from "../../config/prisma";
 import { authenticate, requireRole } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import { logAudit } from "../../services/auditLog";
+import { isLegacyDefaultPassword } from "../auth/passwordPolicy";
 
 export const usersRouter = Router();
+
+const DEFAULT_PASSWORD_REFUSED = "Essa senha era a senha padrao publicada. Escolha outra.";
 usersRouter.use(authenticate);
 
 const createUserSchema = z.object({
@@ -41,6 +44,7 @@ usersRouter.get("/", requireRole("ADMIN"), async (_req, res) => {
 
 usersRouter.post("/", requireRole("ADMIN"), async (req, res) => {
   const data = createUserSchema.parse(req.body);
+  if (isLegacyDefaultPassword(data.password)) throw new AppError(DEFAULT_PASSWORD_REFUSED, 400);
 
   const existing = await prisma.user.findUnique({ where: { email: data.email } });
   if (existing) throw new AppError("Ja existe um usuario com este e-mail", 409);
@@ -62,6 +66,7 @@ usersRouter.post("/", requireRole("ADMIN"), async (req, res) => {
 
 usersRouter.put("/:id", requireRole("ADMIN"), async (req, res) => {
   const data = updateUserSchema.parse(req.body);
+  if (data.password && isLegacyDefaultPassword(data.password)) throw new AppError(DEFAULT_PASSWORD_REFUSED, 400);
 
   const { password, ...rest } = data;
   const user = await prisma.user.update({

@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../../config/env";
 import { AppError } from "../../middlewares/errorHandler";
 import { onCrmEvent } from "../../services/eventBus";
-import type { AuthPayload } from "../../middlewares/auth";
+import { PASSWORD_CHANGE_REQUIRED, type AuthPayload } from "../../middlewares/auth";
 
 export const eventsRouter = Router();
 
@@ -12,10 +12,14 @@ eventsRouter.get("/stream", (req, res) => {
   if (typeof token !== "string") {
     throw new AppError("Token de autenticacao ausente", 401);
   }
+  let payload: AuthPayload;
   try {
-    jwt.verify(token, env.jwtSecret) as AuthPayload;
+    payload = jwt.verify(token, env.jwtSecret) as AuthPayload;
   } catch {
     throw new AppError("Token invalido ou expirado", 401);
+  }
+  if (payload.pwc) {
+    throw new AppError(PASSWORD_CHANGE_REQUIRED, 403);
   }
 
   res.writeHead(200, {

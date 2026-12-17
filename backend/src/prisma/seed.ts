@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../config/prisma";
+import { generateRandomPassword, newPasswordProblem } from "../modules/auth/passwordPolicy";
 
 async function main() {
   const stages = [
@@ -17,10 +18,18 @@ async function main() {
     }
   }
 
-  const adminEmail = "admin@lumabeneficios.com.br";
+  // Primeiro administrador. A senha vem de SEED_ADMIN_PASSWORD; sem ela, e gerada uma aleatoria
+  // e mostrada uma unica vez neste log. Nunca existe senha padrao fixa.
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL ?? "admin@lumabeneficios.com.br").trim().toLowerCase();
   const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
   if (!existingAdmin) {
-    const passwordHash = await bcrypt.hash("TrocarSenha123!", 10);
+    const informed = process.env.SEED_ADMIN_PASSWORD;
+    if (informed) {
+      const problem = newPasswordProblem(informed);
+      if (problem) throw new Error(`SEED_ADMIN_PASSWORD invalida: ${problem}`);
+    }
+    const password = informed || generateRandomPassword();
+    const passwordHash = await bcrypt.hash(password, 10);
     await prisma.user.create({
       data: {
         name: "Administrador",
@@ -29,7 +38,12 @@ async function main() {
         role: "ADMIN",
       },
     });
-    console.log(`Usuario admin criado: ${adminEmail} / senha: TrocarSenha123! (troque no primeiro acesso)`);
+    if (informed) {
+      console.log(`Usuario admin criado: ${adminEmail} (senha de SEED_ADMIN_PASSWORD)`);
+    } else {
+      console.log(`Usuario admin criado: ${adminEmail} / senha gerada: ${password}`);
+      console.log("Guarde essa senha agora: ela nao aparece de novo.");
+    }
   }
 
   console.log("Seed concluido.");
