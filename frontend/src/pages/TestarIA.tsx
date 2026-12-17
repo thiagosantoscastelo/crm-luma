@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, Paperclip, RotateCcw, Send, BookOpen, Loader2, Pencil, CheckCircle2 } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
-import { AISettings } from "../types";
+import { AISettings, WhatsAppInstance } from "../types";
 import { PageHeader, Button, Card, Label, Select, Textarea, Badge, LoadingState, EmptyState, Switch } from "../components/ui";
 
 // Ambiente de teste da IA: mesma geracao do atendimento (prompt, base de conhecimento e arquivos),
@@ -28,12 +28,20 @@ interface TestReply {
 }
 
 export function TestarIA() {
-  const { data: ais, isLoading } = useQuery<AISettings[]>({
-    queryKey: ["ai-settings"],
-    queryFn: async () => (await api.get("/ai-settings")).data,
+  const { data: instances, isLoading } = useQuery<WhatsAppInstance[]>({
+    queryKey: ["whatsapp-instances"],
+    queryFn: async () => (await api.get("/settings/whatsapp-instances")).data,
   });
 
-  const [aiId, setAiId] = useState("");
+  // Instancia escolhida ("" = sem numero especifico, IA padrao). A IA testada e a mesma que atende esse numero.
+  const [instanceKey, setInstanceKey] = useState<string | null>(null);
+  const { data: selected, error: resolveError, isFetching: resolving } = useQuery<AISettings>({
+    queryKey: ["ai-for-instance", instanceKey],
+    queryFn: async () => (await api.get("/ai-settings/for-instance", { params: instanceKey ? { instanceId: instanceKey } : {} })).data,
+    enabled: instanceKey !== null,
+    retry: false,
+  });
+  const aiId = selected?.id ?? "";
   const [messages, setMessages] = useState<TestMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [usePromptOverride, setUsePromptOverride] = useState(false);
@@ -45,15 +53,30 @@ export function TestarIA() {
   const endRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
 
-  const selected = ais?.find((a) => a.id === aiId);
+  useEffect(() => {
+    if (instanceKey !== null || !instances) return;
+    const first = instances.find((i) => i.active && i.purpose === "ATENDIMENTO") ?? instances.find((i) => i.active);
+    setInstanceKey(first?.id ?? "");
+  }, [instances, instanceKey]);
 
   useEffect(() => {
-    if (!aiId && ais?.length) setAiId((ais.find((a) => a.active) ?? ais[0]).id);
-  }, [ais, aiId]);
+    if (selected) {
+      setPromptOverride(selected.systemPrompt);
+      setUsePromptOverride(false);
+    }
+  }, [selected?.id, selected?.systemPrompt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (selected) setPromptOverride(selected.systemPrompt);
-  }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const promptChanged = !!selected && promptOverride.trim() !== selected.systemPrompt.trim();
+
+  // Grava o prompt testado na IA que faz o atendimento desse numero (a mesma do teste)
+  const savePrompt = useMutation({
+    mutationFn: async () => api.put(`/ai-settings/${aiId}`, { systemPrompt: promptOverride.trim() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ai-for-instance"] });
+      queryClient.invalidateQueries({ queryKey: ["ai-settings"] });
+      setUsePromptOverride(false);
+    },
+  });
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -152,8 +175,8 @@ export function TestarIA() {
         }
       />
 
-      {!ais?.length ? (
-        <EmptyState title="Nenhuma IA cadastrada" subtitle="Cadastre uma IA em Configurações para poder testar." icon={<FlaskConical size={28} />} />
+      {!instances ? (
+        <EmptyState title="Não foi possível carregar os números" subtitle="Atualize a página." icon={<FlaskConical size={28} />} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
           <Card className="flex h-[70vh] flex-col">
@@ -262,21 +285,28 @@ export function TestarIA() {
 
           <div className="space-y-4">
             <Card className="p-4">
-              <Label>IA a testar</Label>
-              <Select value={aiId} onChange={(e) => { setAiId(e.target.value); reset(); }}>
-                {ais.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} {a.whatsAppInstance ? `· ${a.whatsAppInstance.label}` : "· padrão"} {a.active ? "" : "(inativa)"}
+              <Label>Número (instância) do atendimento</Label>
+              <Select value={instanceKey ?? ""} onChange={(e) => { setInstanceKey(e.target.value); reset(); }}>
+                {instances?.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.label} {i.active ? "" : "(inativa)"}
                   </option>
                 ))}
+                <option value="">Sem número específico (IA padrão)</option>
               </Select>
+              {resolving && <p className="mt-2 text-xs text-ink-400">Buscando a IA desse número...</p>}
+              {resolveError && <p className="mt-2 text-xs text-red-600">{getApiErrorMessage(resolveError)}</p>}
               {selected && (
-                <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                  <Badge>{selected.provider}</Badge>
-                  <Badge>{selected.model}</Badge>
-                  <Badge>temp. {selected.temperature}</Badge>
-                  {!selected.active && <Badge color="#B45309">inativa no atendimento</Badge>}
-                </div>
+                <>
+                  <p className="mt-3 text-xs text-ink-600">
+                    Testando a IA <strong>{selected.name}</strong>, a mesma que responde esse número{selected.whatsAppInstance ? "" : " (IA padrão)"}.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                    <Badge>{selected.provider}</Badge>
+                    <Badge>{selected.model}</Badge>
+                    <Badge>temp. {selected.temperature}</Badge>
+                  </div>
+                </>
               )}
               <button className="mt-3 text-xs text-ink-500 underline" onClick={retryLast} disabled={ask.isPending || !messages.some((m) => m.role === "user")}>
                 Gerar outra resposta para a última mensagem
@@ -285,13 +315,29 @@ export function TestarIA() {
 
             <Card className="p-4">
               <div className="flex items-center justify-between">
-                <Label>Testar outro prompt (sem salvar)</Label>
+                <Label>Prompt da IA de atendimento</Label>
                 <Switch checked={usePromptOverride} onChange={() => setUsePromptOverride((v) => !v)} />
               </div>
               <p className="mb-2 text-xs text-ink-500">
-                Ligado, o teste usa o texto abaixo no lugar do prompt salvo. Para valer no atendimento, copie o texto para a IA em Configurações.
+                Ligue para editar e testar o prompt aqui. O atendimento só muda quando você clicar em “Salvar no atendimento”.
               </p>
               <Textarea rows={12} value={promptOverride} onChange={(e) => setPromptOverride(e.target.value)} disabled={!usePromptOverride} />
+              {promptChanged && (
+                <p className="mt-2 text-xs text-amber-700">Alterações ainda não salvas: o atendimento continua com o prompt anterior.</p>
+              )}
+              {savePrompt.isSuccess && !promptChanged && (
+                <p className="mt-2 flex items-center gap-1 text-xs text-emerald-700">
+                  <CheckCircle2 size={12} /> Prompt salvo: o atendimento desse número já usa esta versão.
+                </p>
+              )}
+              <div className="mt-3 flex gap-2">
+                <Button className="flex-1" onClick={() => savePrompt.mutate()} disabled={!promptChanged || !promptOverride.trim()} loading={savePrompt.isPending}>
+                  Salvar no atendimento
+                </Button>
+                <Button variant="secondary" onClick={() => selected && setPromptOverride(selected.systemPrompt)} disabled={!promptChanged}>
+                  Desfazer
+                </Button>
+              </div>
             </Card>
           </div>
         </div>

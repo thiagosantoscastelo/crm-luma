@@ -7,7 +7,7 @@ import { AppError } from "../../middlewares/errorHandler";
 import { logger } from "../../config/logger";
 import { encryptSecret, maskSecret } from "../../services/crypto";
 import { logAudit } from "../../services/auditLog";
-import { requestAIReply } from "../../services/aiProvider";
+import { requestAIReply, resolveActiveAISettings } from "../../services/aiProvider";
 import { buildAIContext } from "../../services/automationEngine";
 import { reconcileAttachments } from "../../services/fileMatching";
 import { createApprovedReplyDocument } from "../../services/knowledgeBase";
@@ -115,6 +115,19 @@ aiSettingsRouter.get("/active", async (_req, res) => {
   const active = await prisma.aISettings.findFirst({ where: { active: true, whatsAppInstanceId: null }, orderBy: { updatedAt: "desc" } });
   if (!active) throw new AppError("Nenhuma IA padrao ativa", 404);
   res.json(serialize(active));
+});
+
+// IA que atende uma instancia, pela mesma regra do atendimento (IA da instancia; sem ela, a IA padrao).
+// Usada pelo Testar IA para testar exatamente a IA daquele numero.
+aiSettingsRouter.get("/for-instance", requireRole("ADMIN"), async (req, res) => {
+  const instanceId = typeof req.query.instanceId === "string" && req.query.instanceId ? req.query.instanceId : null;
+  const settings = await resolveActiveAISettings(instanceId);
+  if (!settings) throw new AppError("Nenhuma IA ativa atende esse número", 404);
+  const full = await prisma.aISettings.findUnique({
+    where: { id: settings.id },
+    include: { whatsAppInstance: { select: { id: true, label: true } } },
+  });
+  res.json(serialize(full));
 });
 
 // Chave da OpenAI usada só para Embeddings (base de conhecimento) e Whisper (transcrição de áudio),
