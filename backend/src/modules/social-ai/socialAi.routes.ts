@@ -13,6 +13,7 @@ import { socialAiQueue } from "../../workers/queues";
 import { getSocialSettings, todayInTz, zonedDateTime } from "../../services/social/context";
 import { FORMAT_SPECS, PILLARS, seasonalDatesBetween } from "../../services/social/editorial";
 import { checkAccount, connectMetaAccounts } from "../../services/social/accounts";
+import { buildMetaLoginUrl, finishMetaPick, handleMetaCallback, metaOAuthRedirectUri, pendingMetaPages, saveMetaApp } from "../../services/social/metaOAuth";
 import { panelUrl } from "../../services/social/notifier";
 import {
   approvePost,
@@ -277,7 +278,7 @@ socialAiRouter.get("/settings", async (_req, res) => {
     getSocialSettings(),
     prisma.aISettings.findMany({ select: { id: true, name: true, provider: true, model: true, active: true } }),
   ]);
-  res.json({ ...settings, availableAIs: ais });
+  res.json({ ...publicSettings(settings), availableAIs: ais, metaRedirectUri: metaOAuthRedirectUri() });
 });
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Cor inválida (use #RRGGBB)");
@@ -308,7 +309,7 @@ socialAiRouter.put("/settings", async (req, res) => {
   const current = await getSocialSettings();
   const updated = await prisma.socialAgentSettings.update({ where: { id: current.id }, data });
   await logAudit(req.user!.sub, "update", "SocialAgentSettings", updated.id, { fields: Object.keys(data) });
-  res.json(updated);
+  res.json(publicSettings(updated));
 });
 
 socialAiRouter.post("/settings/logo", logoUpload.single("file"), async (req, res) => {
@@ -319,6 +320,53 @@ socialAiRouter.post("/settings/logo", logoUpload.single("file"), async (req, res
   const current = await getSocialSettings();
   await prisma.socialAgentSettings.update({ where: { id: current.id }, data: { logoUrl: saved.relativeUrl } });
   res.json({ logoUrl: saved.relativeUrl });
+});
+
+// A chave secreta do app da Meta nunca volta ao navegador
+function publicSettings<T extends { metaAppSecretEncrypted: string | null }>(s: T) {
+  const { metaAppSecretEncrypted, ...rest } = s;
+  return { ...rest, hasMetaAppSecret: Boolean(metaAppSecretEncrypted) };
+}
+
+// ------------------------------------------------------------
+// Login com Facebook (Pagina + Instagram)
+// ------------------------------------------------------------
+
+socialAiRouter.put("/meta-app", async (req, res) => {
+  const { appId, appSecret, loginConfigId } = z
+    .object({
+      appId: z.string().regex(/^\d{5,20}$/, "App ID inválido (só números)"),
+      appSecret: z.string().optional(),
+      loginConfigId: z.string().regex(/^\d{5,25}$/, "ID da configuração inválido (só números)").or(z.literal("")).optional(),
+    })
+    .parse(req.body);
+  await saveMetaApp(appId, appSecret?.trim() || undefined, loginConfigId === undefined ? undefined : loginConfigId || null);
+  await logAudit(req.user!.sub, "update_meta_app", "SocialAgentSettings", null, { appId });
+  res.json({ ok: true });
+});
+
+socialAiRouter.get("/oauth/start", async (req, res) => {
+  res.json({ url: await buildMetaLoginUrl(req.user!.sub) });
+});
+
+socialAiRouter.get("/oauth/pending/:nonce", async (req, res) => {
+  const data = await pendingMetaPages(String(req.params.nonce), req.user!.sub);
+  res.json({ pages: data.pages });
+});
+
+socialAiRouter.post("/oauth/finish", async (req, res) => {
+  const { nonce, pageId } = z.object({ nonce: z.string().min(10), pageId: z.string().min(1) }).parse(req.body);
+  const result = await finishMetaPick(nonce, pageId, req.user!.sub);
+  await logAudit(req.user!.sub, "connect_oauth", "SocialAccount", null, { accounts: result.accounts });
+  res.json(result);
+});
+
+// Retorno do Facebook: publico (o navegador chega sem o token do CRM); protegido pelo "state" assinado
+export const socialAiOAuthRouter = Router();
+socialAiOAuthRouter.get("/callback", async (req, res) => {
+  const result = await handleMetaCallback(req.query as Record<string, unknown>);
+  if (result.userId && result.accounts) await logAudit(result.userId, "connect_oauth", "SocialAccount", null, { accounts: result.accounts });
+  res.redirect(302, result.redirect);
 });
 
 socialAiRouter.get("/accounts", async (_req, res) => {

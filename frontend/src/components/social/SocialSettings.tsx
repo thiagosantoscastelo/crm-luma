@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, PlugZap, RefreshCw, Trash2, Upload, XCircle } from "lucide-react";
 import { api, getApiErrorMessage } from "../../api/client";
@@ -26,6 +27,10 @@ interface Settings {
   notifyWhatsApp: boolean;
   maxOffersPerWeek: number;
   webResearchEnabled: boolean;
+  metaAppId: string | null;
+  metaLoginConfigId: string | null;
+  hasMetaAppSecret: boolean;
+  metaRedirectUri: string;
   availableAIs: Array<{ id: string; name: string; provider: string; model: string; active: boolean }>;
 }
 
@@ -216,22 +221,97 @@ export function SocialSettings() {
   );
 }
 
+type PageOption = { id: string; name: string; instagram: string | null };
+
 function MetaAccounts() {
   const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const { data: accounts } = useQuery({ queryKey: ["social-ai", "accounts"], queryFn: async () => (await api.get<Account[]>("/social-ai/accounts")).data });
-  const [token, setToken] = useState("");
-  const [appId, setAppId] = useState("");
-  const [appSecret, setAppSecret] = useState("");
-  const [pages, setPages] = useState<Array<{ id: string; name: string; instagram: string | null }> | null>(null);
-  const [pageId, setPageId] = useState("");
+  const { data: settings } = useQuery({ queryKey: ["social-ai", "settings"], queryFn: async () => (await api.get<Settings>("/social-ai/settings")).data });
   const refresh = () => qc.invalidateQueries({ queryKey: ["social-ai"] });
 
+  // App da Meta (salvo uma vez; a chave secreta fica criptografada no servidor)
+  const [appId, setAppId] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+  const [loginConfigId, setLoginConfigId] = useState("");
+  useEffect(() => {
+    if (settings?.metaAppId) setAppId(settings.metaAppId);
+    if (settings?.metaLoginConfigId) setLoginConfigId(settings.metaLoginConfigId);
+  }, [settings?.metaAppId, settings?.metaLoginConfigId]);
+  const appReady = Boolean(settings?.metaAppId && settings?.hasMetaAppSecret);
+  const saveApp = useMutation({
+    mutationFn: async () => (await api.put("/social-ai/meta-app", { appId: appId.trim(), appSecret: appSecret.trim() || undefined, loginConfigId: loginConfigId.trim() })).data,
+    onSuccess: () => {
+      toastSuccess("App da Meta salvo e validado");
+      setAppSecret("");
+      refresh();
+    },
+    onError: (e) => toastError(getApiErrorMessage(e)),
+  });
+
+  // Login com Facebook
+  const login = useMutation({
+    mutationFn: async () => (await api.get<{ url: string }>("/social-ai/oauth/start")).data,
+    onSuccess: ({ url }) => {
+      window.location.href = url;
+    },
+    onError: (e) => toastError(getApiErrorMessage(e)),
+  });
+
+  // Retorno do Facebook (?meta=ok|erro, ?metaPick=<nonce> quando ha varias Paginas)
+  const pickNonce = params.get("metaPick");
+  const [pickPages, setPickPages] = useState<PageOption[] | null>(null);
+  const [pickPageId, setPickPageId] = useState("");
+  useEffect(() => {
+    const status = params.get("meta");
+    if (!status) return;
+    if (status === "ok") toastSuccess("Página do Facebook e Instagram conectados");
+    else if (status === "ok-sem-instagram") toastSuccess("Página conectada, mas ela não tem Instagram profissional vinculado");
+    else toastError(params.get("msg") || "Não foi possível conectar com o Facebook");
+    const next = new URLSearchParams(params);
+    next.delete("meta");
+    next.delete("msg");
+    setParams(next, { replace: true });
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!pickNonce) return;
+    api
+      .get<{ pages: PageOption[] }>(`/social-ai/oauth/pending/${pickNonce}`)
+      .then((r) => setPickPages(r.data.pages))
+      .catch((e) => {
+        toastError(getApiErrorMessage(e));
+        clearPick();
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickNonce]);
+  const clearPick = () => {
+    const next = new URLSearchParams(params);
+    next.delete("metaPick");
+    setParams(next, { replace: true });
+    setPickPages(null);
+    setPickPageId("");
+  };
+  const finishPick = useMutation({
+    mutationFn: async () => (await api.post("/social-ai/oauth/finish", { nonce: pickNonce, pageId: pickPageId })).data,
+    onSuccess: (r: { instagramLinked: boolean }) => {
+      toastSuccess(r.instagramLinked ? "Página e Instagram conectados" : "Página conectada (nenhum Instagram profissional vinculado a ela)");
+      clearPick();
+      refresh();
+    },
+    onError: (e) => toastError(getApiErrorMessage(e)),
+  });
+
+  // Conexao manual (avancado): token colado do Explorador
+  const [token, setToken] = useState("");
+  const [pages, setPages] = useState<PageOption[] | null>(null);
+  const [pageId, setPageId] = useState("");
   const connect = useMutation({
-    mutationFn: async () => (await api.post("/social-ai/accounts/connect", { accessToken: token, appId, appSecret, pageId: pageId || undefined })).data,
+    mutationFn: async () => (await api.post("/social-ai/accounts/connect", { accessToken: token, appId: settings?.metaAppId ?? appId, appSecret: appSecret || undefined, pageId: pageId || undefined })).data,
     onSuccess: (r: { instagramLinked: boolean }) => {
       toastSuccess(r.instagramLinked ? "Página e Instagram conectados" : "Página conectada (nenhum Instagram profissional vinculado a ela)");
       setToken("");
-      setAppSecret("");
       setPages(null);
       refresh();
     },
@@ -250,10 +330,10 @@ function MetaAccounts() {
   return (
     <Card className="space-y-4 p-5">
       <div>
-        <h2 className="text-base font-semibold text-ink-950">Contas oficiais (Meta)</h2>
+        <h2 className="text-base font-semibold text-ink-950">Contas oficiais (Instagram e Facebook)</h2>
         <p className="text-sm text-ink-500">
-          Instagram profissional vinculado a uma Página do Facebook. Permissões necessárias no app da Meta: instagram_basic, instagram_content_publish,
-          instagram_manage_insights, pages_show_list, pages_read_engagement, pages_manage_posts. O token fica criptografado e nunca volta ao navegador.
+          O Instagram profissional da empresa é conectado pela Página do Facebook a que ele está vinculado: um único login conecta os dois. O token fica criptografado e
+          nunca volta ao navegador.
         </p>
       </div>
 
@@ -283,38 +363,98 @@ function MetaAccounts() {
         </div>
       )}
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <div className="md:col-span-3">
-          <Label>Token de acesso (usuário ou Página)</Label>
-          <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Cole o token gerado no Explorador da Graph API ou no app da Meta" autoComplete="off" />
-        </div>
-        <div>
-          <Label>App ID (obrigatório para token permanente)</Label>
-          <Input value={appId} onChange={(e) => setAppId(e.target.value)} />
-        </div>
-        <div>
-          <Label>Chave secreta do app (obrigatória, não é armazenada)</Label>
-          <Input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" />
-        </div>
-        {pages && (
-          <div>
-            <Label>Página</Label>
-            <Select value={pageId} onChange={(e) => setPageId(e.target.value)}>
-              <option value="">Selecione</option>
-              {pages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.instagram ? ` (@${p.instagram})` : " (sem Instagram)"}
-                </option>
-              ))}
-            </Select>
+      {pickNonce && pickPages && (
+        <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p className="text-sm font-medium text-ink-900">Você administra mais de uma Página. Qual delas conectar?</p>
+          <Select value={pickPageId} onChange={(e) => setPickPageId(e.target.value)}>
+            <option value="">Selecione</option>
+            {pickPages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.instagram ? ` (@${p.instagram})` : " (sem Instagram)"}
+              </option>
+            ))}
+          </Select>
+          <div className="flex gap-2">
+            <Button loading={finishPick.isPending} disabled={!pickPageId} onClick={() => finishPick.mutate()}>
+              <PlugZap size={16} /> Conectar esta Página
+            </Button>
+            <Button variant="ghost" onClick={clearPick}>
+              Cancelar
+            </Button>
           </div>
-        )}
+        </div>
+      )}
+
+      <div className="space-y-3 rounded-lg border border-ink-100 p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button loading={login.isPending} disabled={!appReady} onClick={() => login.mutate()} className="bg-[#1877F2] hover:bg-[#166FE5]">
+            <PlugZap size={16} /> {accounts && accounts.length > 0 ? "Reconectar com Facebook" : "Conectar com Facebook"}
+          </Button>
+          <p className="text-xs text-ink-500">
+            {appReady
+              ? "Abre o login da Meta: autorize a Página e o Instagram da empresa e você volta para cá já conectado."
+              : "Salve antes o App ID e a Chave secreta do app da Meta (abaixo)."}
+          </p>
+        </div>
       </div>
-      <p className="text-xs text-ink-500">Preencha o App ID e a Chave secreta: o CRM troca o token do Explorador (que vence em poucas horas) por um token de Página que não expira. Sem eles, tokens temporários são recusados.</p>
-      <Button loading={connect.isPending} disabled={token.length < 20 || (pages !== null && !pageId)} onClick={() => connect.mutate()}>
-        <PlugZap size={16} /> Conectar
-      </Button>
+
+      <details className="rounded-lg border border-ink-100 p-4" open={!appReady}>
+        <summary className="cursor-pointer text-sm font-medium text-ink-900">
+          App da Meta {appReady ? <Badge color="#1B7A4C">configurado</Badge> : <Badge color="#B54708">pendente</Badge>}
+        </summary>
+        <div className="mt-3 space-y-3">
+          <div className="grid gap-3 md:grid-cols-3">
+            <div>
+              <Label>App ID</Label>
+              <Input value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="Ex.: 30868475926076036" />
+            </div>
+            <div>
+              <Label>Chave secreta do app {settings?.hasMetaAppSecret && "(já salva — preencha só para trocar)"}</Label>
+              <Input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" />
+            </div>
+            <div>
+              <Label>ID da configuração de login</Label>
+              <Input value={loginConfigId} onChange={(e) => setLoginConfigId(e.target.value)} placeholder="Login do Facebook para Empresas" />
+            </div>
+          </div>
+          <p className="text-xs text-ink-500">
+            App ID e Chave secreta: developers.facebook.com → seu app → Configurações → Básico. ID da configuração: Login do Facebook para Empresas → Configurações. No app, em Login do Facebook → Configurações, cadastre como URI de
+            redirecionamento OAuth válido: <code className="rounded bg-ink-50 px-1">{settings?.metaRedirectUri ?? "…"}</code>
+          </p>
+          <Button variant="ghost" loading={saveApp.isPending} disabled={!/^\d{5,20}$/.test(appId.trim()) || (!appSecret && !settings?.hasMetaAppSecret) || (loginConfigId.trim() !== "" && !/^\d{5,25}$/.test(loginConfigId.trim()))} onClick={() => saveApp.mutate()}>
+            Salvar app
+          </Button>
+        </div>
+      </details>
+
+      <details className="rounded-lg border border-ink-100 p-4">
+        <summary className="cursor-pointer text-sm font-medium text-ink-900">Conexão manual por token (avançado)</summary>
+        <div className="mt-3 space-y-3">
+          <div>
+            <Label>Token de acesso (Explorador da Graph API)</Label>
+            <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Cole o token gerado no Explorador da Graph API" autoComplete="off" />
+          </div>
+          {pages && (
+            <div>
+              <Label>Página</Label>
+              <Select value={pageId} onChange={(e) => setPageId(e.target.value)}>
+                <option value="">Selecione</option>
+                {pages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.instagram ? ` (@${p.instagram})` : " (sem Instagram)"}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          <p className="text-xs text-ink-500">Usa o App ID e a Chave secreta salvos acima para trocar o token por um permanente. Tokens temporários são recusados.</p>
+          <Button variant="ghost" loading={connect.isPending} disabled={token.length < 20 || (pages !== null && !pageId)} onClick={() => connect.mutate()}>
+            <PlugZap size={16} /> Conectar com token
+          </Button>
+        </div>
+      </details>
     </Card>
   );
 }

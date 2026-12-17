@@ -26,7 +26,7 @@ import { servicesRouter } from "./modules/services/services.routes";
 import { knowledgeRouter } from "./modules/knowledge/knowledge.routes";
 import { aiFilesRouter } from "./modules/ai-files/aiFiles.routes";
 import { metaAdsRouter } from "./modules/meta-ads/metaAds.routes";
-import { socialAiRouter } from "./modules/social-ai/socialAi.routes";
+import { socialAiOAuthRouter, socialAiRouter } from "./modules/social-ai/socialAi.routes";
 import { oauthRouter } from "./modules/mcp/oauth.routes";
 import { mcpRouter } from "./modules/mcp/mcp.routes";
 
@@ -59,6 +59,7 @@ app.use("/services", servicesRouter);
 app.use("/knowledge", knowledgeRouter);
 app.use("/ai-files", aiFilesRouter);
 app.use("/meta-ads", metaAdsRouter);
+app.use("/social-ai-oauth", socialAiOAuthRouter);
 app.use("/social-ai", socialAiRouter);
 
 // Conector do Claude (MCP) com login OAuth pelo usuario do CRM
