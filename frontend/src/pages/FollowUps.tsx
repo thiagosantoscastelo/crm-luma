@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Pencil, History, Pause, Play, Download, UserMinus } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
 import { toastError } from "../components/Toast";
-import { FollowUp, FollowUpRun, FollowUpStep, FollowUpTriggerConfig, FunnelStage, Tag } from "../types";
+import { FollowUp, FollowUpRun, FollowUpStep, FollowUpTimeUnit, FollowUpTriggerConfig, FunnelStage, Tag } from "../types";
 import { PageHeader, Button, Modal, Input, Select, Label, Switch, Textarea, LoadingState, EmptyState, Card, Badge } from "../components/ui";
 
 const TRIGGER_TYPE_LABELS: Record<FollowUpTriggerConfig["type"], string> = {
@@ -154,6 +154,16 @@ async function downloadFollowUpContacts(followUp: { id: string; name: string }) 
   } catch (err) {
     toastError(getApiErrorMessage(err));
   }
+}
+
+const DELAY_UNIT_MINUTES: Record<FollowUpTimeUnit, number> = { minutes: 1, hours: 60, days: 1440 };
+
+/** Unidade do passo: a escolhida na tela ou, em passos antigos, a maior que divide o valor certinho. */
+function stepDelayUnit(step: FollowUpStep): FollowUpTimeUnit {
+  if (step.delayUnit) return step.delayUnit;
+  if (step.delayMinutes > 0 && step.delayMinutes % 1440 === 0) return "days";
+  if (step.delayMinutes > 0 && step.delayMinutes % 60 === 0) return "hours";
+  return "minutes";
 }
 
 function FollowUpRunsModal({ followUpId, followUpName, onClose }: { followUpId: string; followUpName: string; onClose: () => void }) {
@@ -380,7 +390,7 @@ function FollowUpForm({
             <Label>Sequência de mensagens</Label>
             <button
               type="button"
-              onClick={() => setSteps((prev) => [...prev, { message: "", delayMinutes: 60 }])}
+              onClick={() => setSteps((prev) => [...prev, { message: "", delayMinutes: 60, delayUnit: "hours" }])}
               className="text-xs font-medium text-ink-700 hover:underline"
             >
               + adicionar passo
@@ -402,16 +412,34 @@ function FollowUpForm({
                     placeholder="Mensagem"
                     rows={3}
                   />
-                  <div className="flex items-center gap-2 text-xs text-ink-500">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
                     <span>Aguardar</span>
                     <Input
                       type="number"
                       min={0}
-                      value={step.delayMinutes}
-                      onChange={(e) => updateStep(i, { delayMinutes: Number(e.target.value) })}
+                      step="any"
+                      value={Number((step.delayMinutes / DELAY_UNIT_MINUTES[stepDelayUnit(step)]).toFixed(2))}
+                      onChange={(e) => {
+                        const amount = Math.max(0, Number(e.target.value) || 0);
+                        updateStep(i, { delayUnit: stepDelayUnit(step), delayMinutes: Math.round(amount * DELAY_UNIT_MINUTES[stepDelayUnit(step)]) });
+                      }}
                       className="!w-24"
                     />
-                    <span>minutos antes de enviar</span>
+                    <Select
+                      value={stepDelayUnit(step)}
+                      onChange={(e) => {
+                        // Troca so a unidade mantendo o numero digitado (2 horas -> 2 dias)
+                        const unit = e.target.value as FollowUpTimeUnit;
+                        const amount = step.delayMinutes / DELAY_UNIT_MINUTES[stepDelayUnit(step)];
+                        updateStep(i, { delayUnit: unit, delayMinutes: Math.round(amount * DELAY_UNIT_MINUTES[unit]) });
+                      }}
+                      className="!w-28"
+                    >
+                      <option value="minutes">minutos</option>
+                      <option value="hours">horas</option>
+                      <option value="days">dias</option>
+                    </Select>
+                    <span>{i === 0 ? "depois do gatilho antes de enviar" : "depois do passo anterior"}</span>
                   </div>
                 </div>
               </div>

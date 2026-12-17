@@ -165,9 +165,11 @@ async function hasActiveRun(clientId: string): Promise<boolean> {
   return !!run;
 }
 
-async function createRun(followUpId: string, clientId: string, conversationId?: string) {
+async function createRun(followUp: { id: string; steps: unknown }, clientId: string, conversationId?: string) {
+  // O passo 1 tambem respeita o "aguardar" configurado nele (antes era enviado na hora)
+  const firstDelay = ((followUp.steps as FollowUpStep[] | null)?.[0]?.delayMinutes ?? 0) * 60 * 1000;
   await prisma.followUpRun.create({
-    data: { followUpId, clientId, conversationId, currentStep: 0, status: "RUNNING", nextRunAt: new Date() },
+    data: { followUpId: followUp.id, clientId, conversationId, currentStep: 0, status: "RUNNING", nextRunAt: new Date(Date.now() + firstDelay) },
   });
 }
 
@@ -198,7 +200,7 @@ async function scanAndStartRuns() {
         await moveClientToStage(candidate.clientId, fupsStageId);
         logger.info({ clientId: candidate.clientId }, "Cliente sem resposta movido para FUPs");
       }
-      await createRun(followUp.id, candidate.clientId, candidate.conversationId);
+      await createRun(followUp, candidate.clientId, candidate.conversationId);
       startedNow.add(candidate.clientId);
     }
   }
@@ -217,7 +219,7 @@ async function scanAndStartRuns() {
     for (const candidate of candidates) {
       if (removed.has(candidate.clientId) || startedNow.has(candidate.clientId)) continue;
       if (!(await canStartNewRun(followUp.id, candidate.clientId))) continue;
-      await createRun(followUp.id, candidate.clientId);
+      await createRun(followUp, candidate.clientId);
       startedNow.add(candidate.clientId);
     }
   }

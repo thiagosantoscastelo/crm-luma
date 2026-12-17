@@ -12,7 +12,9 @@ followUpsRouter.use(authenticate);
 
 const stepSchema = z.object({
   message: z.string().min(1),
+  // Atraso sempre guardado em minutos (o worker usa este campo); delayUnit e so para a tela mostrar como foi digitado.
   delayMinutes: z.number().int().nonnegative(),
+  delayUnit: z.enum(["minutes", "hours", "days"]).optional(),
 });
 
 const triggerConfigSchema = z.union([

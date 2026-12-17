@@ -142,7 +142,10 @@ export interface Automation {
 
 export interface FollowUpStep {
   message: string;
+  /** Atraso em minutos (o que o worker usa) */
   delayMinutes: number;
+  /** Unidade em que o atraso foi digitado na tela */
+  delayUnit?: FollowUpTimeUnit;
 }
 
 export type FollowUpTimeUnit = "minutes" | "hours" | "days";
