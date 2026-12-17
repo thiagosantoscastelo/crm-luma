@@ -28,6 +28,7 @@ interface Settings {
   maxOffersPerWeek: number;
   webResearchEnabled: boolean;
   metaAppId: string | null;
+  metaLoginConfigId: string | null;
   hasMetaAppSecret: boolean;
   metaRedirectUri: string;
   availableAIs: Array<{ id: string; name: string; provider: string; model: string; active: boolean }>;
@@ -232,12 +233,14 @@ function MetaAccounts() {
   // App da Meta (salvo uma vez; a chave secreta fica criptografada no servidor)
   const [appId, setAppId] = useState("");
   const [appSecret, setAppSecret] = useState("");
+  const [loginConfigId, setLoginConfigId] = useState("");
   useEffect(() => {
     if (settings?.metaAppId) setAppId(settings.metaAppId);
-  }, [settings?.metaAppId]);
+    if (settings?.metaLoginConfigId) setLoginConfigId(settings.metaLoginConfigId);
+  }, [settings?.metaAppId, settings?.metaLoginConfigId]);
   const appReady = Boolean(settings?.metaAppId && settings?.hasMetaAppSecret);
   const saveApp = useMutation({
-    mutationFn: async () => (await api.put("/social-ai/meta-app", { appId: appId.trim(), appSecret: appSecret.trim() || undefined })).data,
+    mutationFn: async () => (await api.put("/social-ai/meta-app", { appId: appId.trim(), appSecret: appSecret.trim() || undefined, loginConfigId: loginConfigId.trim() })).data,
     onSuccess: () => {
       toastSuccess("App da Meta salvo e validado");
       setAppSecret("");
@@ -401,7 +404,7 @@ function MetaAccounts() {
           App da Meta {appReady ? <Badge color="#1B7A4C">configurado</Badge> : <Badge color="#B54708">pendente</Badge>}
         </summary>
         <div className="mt-3 space-y-3">
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-3">
             <div>
               <Label>App ID</Label>
               <Input value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="Ex.: 30868475926076036" />
@@ -410,12 +413,16 @@ function MetaAccounts() {
               <Label>Chave secreta do app {settings?.hasMetaAppSecret && "(já salva — preencha só para trocar)"}</Label>
               <Input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" />
             </div>
+            <div>
+              <Label>ID da configuração de login</Label>
+              <Input value={loginConfigId} onChange={(e) => setLoginConfigId(e.target.value)} placeholder="Login do Facebook para Empresas" />
+            </div>
           </div>
           <p className="text-xs text-ink-500">
-            Encontre os dois em developers.facebook.com → seu app → Configurações → Básico. No app, em Login do Facebook → Configurações, cadastre como URI de
+            App ID e Chave secreta: developers.facebook.com → seu app → Configurações → Básico. ID da configuração: Login do Facebook para Empresas → Configurações. No app, em Login do Facebook → Configurações, cadastre como URI de
             redirecionamento OAuth válido: <code className="rounded bg-ink-50 px-1">{settings?.metaRedirectUri ?? "…"}</code>
           </p>
-          <Button variant="ghost" loading={saveApp.isPending} disabled={!/^\d{5,20}$/.test(appId.trim()) || (!appSecret && !settings?.hasMetaAppSecret)} onClick={() => saveApp.mutate()}>
+          <Button variant="ghost" loading={saveApp.isPending} disabled={!/^\d{5,20}$/.test(appId.trim()) || (!appSecret && !settings?.hasMetaAppSecret) || (loginConfigId.trim() !== "" && !/^\d{5,25}$/.test(loginConfigId.trim()))} onClick={() => saveApp.mutate()}>
             Salvar app
           </Button>
         </div>

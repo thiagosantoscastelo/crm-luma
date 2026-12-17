@@ -333,8 +333,14 @@ function publicSettings<T extends { metaAppSecretEncrypted: string | null }>(s: 
 // ------------------------------------------------------------
 
 socialAiRouter.put("/meta-app", async (req, res) => {
-  const { appId, appSecret } = z.object({ appId: z.string().regex(/^\d{5,20}$/, "App ID inválido (só números)"), appSecret: z.string().optional() }).parse(req.body);
-  await saveMetaApp(appId, appSecret?.trim() || undefined);
+  const { appId, appSecret, loginConfigId } = z
+    .object({
+      appId: z.string().regex(/^\d{5,20}$/, "App ID inválido (só números)"),
+      appSecret: z.string().optional(),
+      loginConfigId: z.string().regex(/^\d{5,25}$/, "ID da configuração inválido (só números)").or(z.literal("")).optional(),
+    })
+    .parse(req.body);
+  await saveMetaApp(appId, appSecret?.trim() || undefined, loginConfigId === undefined ? undefined : loginConfigId || null);
   await logAudit(req.user!.sub, "update_meta_app", "SocialAgentSettings", null, { appId });
   res.json({ ok: true });
 });

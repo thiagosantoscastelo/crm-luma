@@ -37,7 +37,7 @@ export async function getMetaApp(): Promise<{ appId: string; appSecret: string }
 }
 
 /** Valida App ID + Chave secreta na Meta (token de app) e salva a chave criptografada. */
-export async function saveMetaApp(appId: string, appSecret: string | undefined) {
+export async function saveMetaApp(appId: string, appSecret: string | undefined, loginConfigId?: string | null) {
   const settings = await getSocialSettings();
   const secret = appSecret || (settings.metaAppSecretEncrypted && settings.metaAppId === appId ? decryptSecret(settings.metaAppSecretEncrypted) : "");
   if (!secret) throw new AppError("Informe a Chave secreta do app", 422);
@@ -51,13 +51,14 @@ export async function saveMetaApp(appId: string, appSecret: string | undefined) 
   }
   await prisma.socialAgentSettings.update({
     where: { id: settings.id },
-    data: { metaAppId: appId, metaAppSecretEncrypted: encryptSecret(secret) },
+    data: { metaAppId: appId, metaAppSecretEncrypted: encryptSecret(secret), ...(loginConfigId !== undefined ? { metaLoginConfigId: loginConfigId } : {}) },
   });
 }
 
 export async function buildMetaLoginUrl(userId: string): Promise<string> {
   const app = await getMetaApp();
   if (!app) throw new AppError("Salve antes o App ID e a Chave secreta do app da Meta", 422);
+  const { metaLoginConfigId } = await getSocialSettings();
   if (!env.appBaseUrl) throw new AppError("APP_BASE_URL não configurado no servidor", 500);
   const state = jwt.sign({ sub: userId, purpose: "meta-oauth", n: crypto.randomBytes(8).toString("hex") }, env.jwtSecret, { expiresIn: "15m" });
   const url = new URL(`https://www.facebook.com/${env.metaGraphApiVersion}/dialog/oauth`);
@@ -65,8 +66,14 @@ export async function buildMetaLoginUrl(userId: string): Promise<string> {
   url.searchParams.set("redirect_uri", metaOAuthRedirectUri());
   url.searchParams.set("state", state);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("auth_type", "rerequest");
-  url.searchParams.set("scope", META_OAUTH_SCOPES.join(","));
+  if (metaLoginConfigId) {
+    // Login do Facebook para Empresas: as permissoes vem da configuracao criada no app
+    url.searchParams.set("config_id", metaLoginConfigId);
+    url.searchParams.set("override_default_response_type", "true");
+  } else {
+    url.searchParams.set("auth_type", "rerequest");
+    url.searchParams.set("scope", META_OAUTH_SCOPES.join(","));
+  }
   return url.toString();
 }
 
