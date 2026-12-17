@@ -14,6 +14,22 @@ import { moveClientToStage } from "../services/fupsFlow";
 // So leads criados a partir da data de corte recebem follow-up.
 const newLeadsOnly = () => ({ createdAt: { gte: env.followUpLeadsSince } });
 
+/** Cada follow-up so vale para leads que entraram depois que ele foi criado (e depois da data de corte). */
+function leadsSinceFollowUp(followUp: { createdAt: Date }) {
+  const since = followUp.createdAt > env.followUpLeadsSince ? followUp.createdAt : env.followUpLeadsSince;
+  return { createdAt: { gte: since } };
+}
+
+/** Contato excluido deste follow-up pela tela: nunca volta a entrar nele. */
+async function removedClientIds(followUpId: string): Promise<Set<string>> {
+  const rows = await prisma.followUpRun.findMany({
+    where: { followUpId, metadata: { path: ["removed"], equals: true } },
+    select: { clientId: true },
+    distinct: ["clientId"],
+  });
+  return new Set(rows.map((r) => r.clientId));
+}
+
 interface FollowUpStep {
   message: string;
   delayMinutes: number;
@@ -43,15 +59,16 @@ function noResponseThresholdHours(config: any): number {
 }
 
 async function findEligibleClientsForNoResponse(
-  followUpId: string,
+  followUp: { id: string; createdAt: Date },
   hours: number
 ): Promise<{ clientId: string; conversationId: string }[]> {
+  const followUpId = followUp.id;
   const threshold = new Date(Date.now() - hours * 60 * 60 * 1000);
   const conversations = await prisma.conversation.findMany({
     where: {
       status: { in: ["ABERTA", "PENDENTE"] },
       lastMessageAt: { lte: threshold },
-      client: newLeadsOnly(),
+      client: leadsSinceFollowUp(followUp),
     },
     include: { messages: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
@@ -119,18 +136,22 @@ async function findEligibleClientsForNoResponse(
   return eligible;
 }
 
-async function findEligibleClientsForStuckInStage(funnelStageId: string, days: number): Promise<{ clientId: string }[]> {
+async function findEligibleClientsForStuckInStage(
+  followUp: { createdAt: Date },
+  funnelStageId: string,
+  days: number
+): Promise<{ clientId: string }[]> {
   const threshold = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const clients = await prisma.client.findMany({
-    where: { funnelStageId, updatedAt: { lte: threshold }, ...newLeadsOnly() },
+    where: { funnelStageId, updatedAt: { lte: threshold }, ...leadsSinceFollowUp(followUp) },
     select: { id: true },
   });
   return clients.map((c) => ({ clientId: c.id }));
 }
 
-async function findEligibleClientsForTag(tagId: string, fupsStageId: string): Promise<{ clientId: string }[]> {
+async function findEligibleClientsForTag(followUp: { createdAt: Date }, tagId: string, fupsStageId: string): Promise<{ clientId: string }[]> {
   const rows = await prisma.clientTag.findMany({
-    where: { tagId, client: { ...newLeadsOnly(), funnelStageId: fupsStageId } },
+    where: { tagId, client: { ...leadsSinceFollowUp(followUp), funnelStageId: fupsStageId } },
     select: { clientId: true },
   });
   return rows.map((r) => ({ clientId: r.clientId }));
@@ -165,8 +186,10 @@ async function scanAndStartRuns() {
     .sort((a, b) => noResponseThresholdHours(a.triggerConfig as any) - noResponseThresholdHours(b.triggerConfig as any));
 
   for (const followUp of noResponse) {
-    const candidates = await findEligibleClientsForNoResponse(followUp.id, noResponseThresholdHours(followUp.triggerConfig as any));
+    const candidates = await findEligibleClientsForNoResponse(followUp, noResponseThresholdHours(followUp.triggerConfig as any));
+    const removed = await removedClientIds(followUp.id);
     for (const candidate of candidates) {
+      if (removed.has(candidate.clientId)) continue;
       if (startedNow.has(candidate.clientId) || (await hasActiveRun(candidate.clientId))) continue;
       const client = await prisma.client.findUnique({ where: { id: candidate.clientId }, select: { funnelStageId: true } });
       if (!client) continue;
@@ -186,12 +209,13 @@ async function scanAndStartRuns() {
     let candidates: { clientId: string }[] = [];
     if (followUp.triggerType === "STUCK_IN_STAGE") {
       if (config.funnelStageId !== fupsStageId) continue;
-      candidates = await findEligibleClientsForStuckInStage(config.funnelStageId, config.days);
+      candidates = await findEligibleClientsForStuckInStage(followUp, config.funnelStageId, config.days);
     } else if (followUp.triggerType === "AFTER_TAG") {
-      candidates = await findEligibleClientsForTag(config.tagId, fupsStageId);
+      candidates = await findEligibleClientsForTag(followUp, config.tagId, fupsStageId);
     }
+    const removed = await removedClientIds(followUp.id);
     for (const candidate of candidates) {
-      if (startedNow.has(candidate.clientId)) continue;
+      if (removed.has(candidate.clientId) || startedNow.has(candidate.clientId)) continue;
       if (!(await canStartNewRun(followUp.id, candidate.clientId))) continue;
       await createRun(followUp.id, candidate.clientId);
       startedNow.add(candidate.clientId);
@@ -206,6 +230,18 @@ async function stopRunsForOldLeads() {
     data: { status: "STOPPED", nextRunAt: null },
   });
   if (count > 0) logger.info({ count }, "Follow-ups de leads antigos interrompidos");
+}
+
+/** Leads que entraram antes da criacao do follow-up nao recebem esse follow-up. */
+async function stopRunsForLeadsBeforeFollowUp() {
+  const active = await prisma.followUpRun.findMany({
+    where: { status: { in: ["RUNNING", "PAUSED"] } },
+    select: { id: true, client: { select: { createdAt: true } }, followUp: { select: { createdAt: true } } },
+  });
+  const ids = active.filter((r) => r.client.createdAt < r.followUp.createdAt).map((r) => r.id);
+  if (ids.length === 0) return;
+  await prisma.followUpRun.updateMany({ where: { id: { in: ids } }, data: { status: "STOPPED", nextRunAt: null } });
+  logger.info({ count: ids.length }, "Follow-ups interrompidos: lead entrou antes da criacao do follow-up");
 }
 
 /** Card saiu de FUPs (manualmente ou por automacao): o follow-up para. */
@@ -294,6 +330,7 @@ export const followUpWorker = new Worker(
   "follow-ups",
   async () => {
     await stopRunsForOldLeads();
+    await stopRunsForLeadsBeforeFollowUp();
     await stopRunsOutsideFups();
     await scanAndStartRuns();
     await processDueRuns();

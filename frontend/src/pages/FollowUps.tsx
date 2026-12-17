@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2, Pencil, History, Pause, Play } from "lucide-react";
-import { api } from "../api/client";
+import { Plus, Trash2, Pencil, History, Pause, Play, Download, UserMinus } from "lucide-react";
+import { api, getApiErrorMessage } from "../api/client";
+import { toastError } from "../components/Toast";
 import { FollowUp, FollowUpRun, FollowUpStep, FollowUpTriggerConfig, FunnelStage, Tag } from "../types";
 import { PageHeader, Button, Modal, Input, Select, Label, Switch, Textarea, LoadingState, EmptyState, Card, Badge } from "../components/ui";
 
@@ -91,9 +92,17 @@ export function FollowUps() {
                   <p className="mt-0.5 text-sm text-ink-500">
                     {TRIGGER_TYPE_LABELS[fu.triggerType]} · {fu.steps.length} passo(s) · {fu._count?.runs ?? 0} execuções
                   </p>
+                  {fu.createdAt && (
+                    <p className="mt-0.5 text-xs text-ink-400">
+                      Só para leads que entraram a partir de {new Date(fu.createdAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-3">
                   <Switch checked={fu.active} onChange={() => toggleMutation.mutate(fu.id)} />
+                  <button onClick={() => downloadFollowUpContacts(fu)} className="rounded-lg p-2 text-ink-500 hover:bg-ink-100" title="Baixar números deste follow-up">
+                    <Download size={16} />
+                  </button>
                   <button onClick={() => setHistoryId(fu.id)} className="rounded-lg p-2 text-ink-500 hover:bg-ink-100" title="Histórico de execuções">
                     <History size={16} />
                   </button>
@@ -121,12 +130,33 @@ export function FollowUps() {
         />
       )}
 
-      {historyId && <FollowUpRunsModal followUpId={historyId} onClose={() => setHistoryId(null)} />}
+      {historyId && (
+        <FollowUpRunsModal
+          followUpId={historyId}
+          followUpName={followUps?.find((f) => f.id === historyId)?.name ?? "follow-up"}
+          onClose={() => setHistoryId(null)}
+        />
+      )}
     </div>
   );
 }
 
-function FollowUpRunsModal({ followUpId, onClose }: { followUpId: string; onClose: () => void }) {
+/** Baixa a planilha (CSV) com os numeros dos contatos de um follow-up. */
+async function downloadFollowUpContacts(followUp: { id: string; name: string }) {
+  try {
+    const res = await api.get(`/followups/${followUp.id}/contacts/export`, { responseType: "blob" });
+    const url = URL.createObjectURL(new Blob([res.data], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `follow-up-${followUp.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    toastError(getApiErrorMessage(err));
+  }
+}
+
+function FollowUpRunsModal({ followUpId, followUpName, onClose }: { followUpId: string; followUpName: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const { data: runs, isLoading } = useQuery({
     queryKey: ["followup-runs", followUpId],
@@ -143,8 +173,25 @@ function FollowUpRunsModal({ followUpId, onClose }: { followUpId: string; onClos
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["followup-runs", followUpId] }),
   });
 
+  // Excluir pede um segundo clique de confirmacao no proprio botao
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const removeMutation = useMutation({
+    mutationFn: async (clientId: string) => api.delete(`/followups/${followUpId}/contacts/${clientId}`),
+    onSuccess: () => {
+      setConfirmRemove(null);
+      queryClient.invalidateQueries({ queryKey: ["followup-runs", followUpId] });
+      queryClient.invalidateQueries({ queryKey: ["followups"] });
+    },
+  });
+
   return (
-    <Modal open onClose={onClose} title="Histórico de execuções" wide>
+    <Modal open onClose={onClose} title="Contatos do follow-up" wide>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-xs text-ink-500">Excluir tira o contato deste follow-up: o envio para e ele não entra de novo nele.</p>
+        <Button variant="secondary" onClick={() => downloadFollowUpContacts({ id: followUpId, name: followUpName })}>
+          <Download size={14} /> Baixar números
+        </Button>
+      </div>
       {isLoading ? (
         <LoadingState />
       ) : runs?.length === 0 ? (
@@ -180,6 +227,23 @@ function FollowUpRunsModal({ followUpId, onClose }: { followUpId: string; onClos
                     className="rounded-lg p-1.5 text-ink-500 hover:bg-ink-100"
                   >
                     <Play size={14} />
+                  </button>
+                )}
+                {confirmRemove === run.clientId ? (
+                  <button
+                    onClick={() => removeMutation.mutate(run.clientId)}
+                    disabled={removeMutation.isPending}
+                    className="rounded-lg bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700"
+                  >
+                    Confirmar exclusão
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setConfirmRemove(run.clientId)}
+                    title="Excluir contato deste follow-up"
+                    className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                  >
+                    <UserMinus size={14} />
                   </button>
                 )}
               </div>

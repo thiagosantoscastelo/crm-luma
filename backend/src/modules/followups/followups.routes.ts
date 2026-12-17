@@ -1,9 +1,11 @@
 import { Router } from "express";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../config/prisma";
 import { authenticate } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import { logAudit } from "../../services/auditLog";
+import { toCsv } from "../../services/csv";
 
 export const followUpsRouter = Router();
 followUpsRouter.use(authenticate);
@@ -33,10 +35,14 @@ const followUpSchema = z.object({
   active: z.boolean().optional(),
 });
 
+// Contato excluido pela tela: a execucao fica guardada (historico), mas some da lista e nao volta a entrar.
+// (NOT sobre o campo JSON descartaria tambem as linhas sem a marca; AnyNull = marca ausente)
+const notRemoved = { metadata: { path: ["removed"], equals: Prisma.AnyNull } };
+
 followUpsRouter.get("/", async (_req, res) => {
   const followUps = await prisma.followUp.findMany({
     orderBy: { createdAt: "desc" },
-    include: { _count: { select: { runs: true } } },
+    include: { _count: { select: { runs: { where: notRemoved } } } },
   });
   res.json(followUps);
 });
@@ -47,9 +53,57 @@ followUpsRouter.get("/:id", async (req, res) => {
   res.json(followUp);
 });
 
+const RUN_STATUS_PT: Record<string, string> = {
+  RUNNING: "Em andamento",
+  PAUSED: "Pausado",
+  COMPLETED: "Concluído",
+  STOPPED: "Interrompido",
+  FAILED: "Falhou",
+};
+
+// Numeros de todos os contatos deste follow-up (um por contato, com a execucao mais recente).
+followUpsRouter.get("/:id/contacts/export", async (req, res) => {
+  const followUp = await prisma.followUp.findUnique({ where: { id: req.params.id }, select: { name: true } });
+  if (!followUp) throw new AppError("Follow-up nao encontrado", 404);
+  const runs = await prisma.followUpRun.findMany({
+    where: { followUpId: req.params.id, ...notRemoved },
+    include: { client: { select: { id: true, name: true, phone: true, createdAt: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  const seen = new Set<string>();
+  const rows: string[][] = [];
+  for (const run of runs) {
+    if (seen.has(run.clientId)) continue;
+    seen.add(run.clientId);
+    rows.push([
+      run.client.name,
+      run.client.phone,
+      RUN_STATUS_PT[run.status] ?? run.status,
+      String(run.currentStep),
+      run.createdAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+      run.client.createdAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+    ]);
+  }
+  const slug = followUp.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "follow-up";
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="follow-up-${slug}.csv"`);
+  res.send(toCsv(["nome", "telefone", "status", "passo", "entrou no follow-up", "lead criado em"], rows));
+});
+
+// Exclui o contato deste follow-up: para o envio e impede que ele entre de novo neste follow-up.
+followUpsRouter.delete("/:id/contacts/:clientId", async (req, res) => {
+  const { count } = await prisma.followUpRun.updateMany({
+    where: { followUpId: req.params.id, clientId: req.params.clientId },
+    data: { status: "STOPPED", nextRunAt: null, metadata: { removed: true, removedAt: new Date().toISOString(), removedBy: req.user!.sub } },
+  });
+  if (count === 0) throw new AppError("Contato não está neste follow-up", 404);
+  await logAudit(req.user!.sub, "remove_contact", "FollowUp", req.params.id, { clientId: req.params.clientId, runs: count });
+  res.json({ removed: count });
+});
+
 followUpsRouter.get("/:id/runs", async (req, res) => {
   const runs = await prisma.followUpRun.findMany({
-    where: { followUpId: req.params.id },
+    where: { followUpId: req.params.id, ...notRemoved },
     include: { client: { select: { id: true, name: true, phone: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,

@@ -160,6 +160,7 @@ export interface FollowUp {
   steps: FollowUpStep[];
   stopCondition: { onReply?: boolean; onFunnelStageChange?: boolean };
   active: boolean;
+  createdAt?: string;
   _count?: { runs: number };
 }
 
