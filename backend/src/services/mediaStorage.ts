@@ -26,6 +26,27 @@ function extensionFor(mimetype: string, fallbackName?: string): string {
   return fromName || "bin";
 }
 
+/**
+ * O multer entrega o nome original do arquivo em latin1; nomes com acento chegavam como "CarÃªncia.jpg".
+ * Reinterpreta como UTF-8 so quando o resultado e valido (nomes ja corretos ficam como estao).
+ */
+export function fixUploadedFileName(name: string): string {
+  if (!/[\u00c0-\u00ff]/.test(name)) return name;
+  const decoded = Buffer.from(name, "latin1").toString("utf8");
+  return decoded.includes("\ufffd") ? name : decoded;
+}
+
+/** Nome seguro para o WhatsApp: sem acentos nem caracteres especiais ("Cópia (5).jpg" -> "Copia (5).jpg"). */
+export function toSafeFileName(name: string): string {
+  const safe = fixUploadedFileName(name)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9._() -]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return safe.replace(/^\.+/, "") || "arquivo";
+}
+
 export function saveBase64ToUploads(base64: string, mimetype: string, fileName?: string): { relativeUrl: string; fileName: string } {
   const buffer = Buffer.from(base64, "base64");
   const ext = extensionFor(mimetype, fileName);

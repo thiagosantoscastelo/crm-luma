@@ -196,10 +196,13 @@ aiSettingsRouter.post("/:id/test", requireRole("ADMIN"), async (req, res) => {
   }
   if (!reply?.text) throw new AppError("A IA não retornou resposta", 422);
 
-  const attachment = reply.attachDocumentId ? sendableFiles.find((f) => f.id === reply.attachDocumentId) ?? null : null;
+  const attachments = reply.attachDocumentIds
+    .map((id) => sendableFiles.find((f) => f.id === id))
+    .filter((f): f is (typeof sendableFiles)[number] => !!f)
+    .map((f) => ({ id: f.id, fileName: f.fileName }));
   res.json({
     text: reply.text,
-    attachment: attachment ? { id: attachment.id, fileName: attachment.fileName } : null,
+    attachments,
     knowledgeUsed: knowledgeContext.map((k) => k.fileName),
     sendableFilesAvailable: sendableFiles.length,
     model: settings.model,

@@ -11,14 +11,14 @@ import { PageHeader, Button, Card, Label, Select, Textarea, Badge, LoadingState,
 interface TestMessage {
   role: "user" | "assistant";
   content: string;
-  attachment?: string | null;
+  attachments?: string[];
   knowledgeUsed?: string[];
   elapsedMs?: number;
 }
 
 interface TestReply {
   text: string;
-  attachment: { id: string; fileName: string } | null;
+  attachments: { id: string; fileName: string }[];
   knowledgeUsed: string[];
   sendableFilesAvailable: number;
   model: string;
@@ -65,7 +65,7 @@ export function TestarIA() {
       setError(null);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: reply.text, attachment: reply.attachment?.fileName ?? null, knowledgeUsed: reply.knowledgeUsed, elapsedMs: reply.elapsedMs },
+        { role: "assistant", content: reply.text, attachments: reply.attachments.map((a) => a.fileName), knowledgeUsed: reply.knowledgeUsed, elapsedMs: reply.elapsedMs },
       ]);
     },
     onError: (err) => setError(getApiErrorMessage(err)),
@@ -127,11 +127,11 @@ export function TestarIA() {
                   >
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-60">{m.role === "user" ? "Cliente (teste)" : "IA"}</p>
                     {m.content}
-                    {m.attachment && (
-                      <p className="mt-2 flex items-center gap-1 text-xs opacity-80">
-                        <Paperclip size={12} /> Enviaria o arquivo: {m.attachment}
+                    {m.attachments?.map((name) => (
+                      <p key={name} className="mt-2 flex items-center gap-1 text-xs opacity-80">
+                        <Paperclip size={12} /> Enviaria o arquivo: {name}
                       </p>
-                    )}
+                    ))}
                     {m.role === "assistant" && (
                       <p className="mt-2 flex flex-wrap items-center gap-1 text-[11px] opacity-70">
                         <BookOpen size={11} />

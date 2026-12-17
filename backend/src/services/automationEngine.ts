@@ -6,7 +6,7 @@ import { sendTextMessage, sendMediaMessage, mediaTypeFromMimetype, SendTextResul
 import { resolveInstanceById } from "./whatsappInstances";
 import { generateAIReply, resolveActiveAISettings, ChatMessage, ContentPart, KnowledgeCandidate, SendableFileCandidate } from "./aiProvider";
 import { searchRelevantChunks } from "./knowledgeBase";
-import { UPLOADS_DIR } from "./mediaStorage";
+import { UPLOADS_DIR, fixUploadedFileName } from "./mediaStorage";
 import { publishEvent } from "./eventBus";
 import { trackFunnelStageChanged } from "./metaAds";
 import { env } from "../config/env";
@@ -14,7 +14,15 @@ import { getFupsStageId } from "./funnelStages";
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = { png: "image/png", webp: "image/webp", gif: "image/gif", jpg: "image/jpeg", jpeg: "image/jpeg" };
 
-function buildMessageContent(m: { type: string; content: string; mediaUrl: string | null }): string | ContentPart[] {
+function buildMessageContent(
+  m: { type: string; content: string; mediaUrl: string | null; direction: string },
+  sentFileNames: Map<string, string>
+): string | ContentPart[] {
+  // Arquivo que a equipe/IA enviou: a IA so precisa saber o que foi enviado (a API nao aceita imagem na fala do assistente).
+  if (m.direction === "OUTBOUND" && m.mediaUrl) {
+    const name = sentFileNames.get(m.mediaUrl) ?? m.type.toLowerCase();
+    return [m.content, `[Arquivo enviado ao cliente: ${name}]`].filter(Boolean).join("\n");
+  }
   if (m.type === "IMAGE" && m.mediaUrl) {
     try {
       const filePath = path.join(UPLOADS_DIR, path.basename(m.mediaUrl));
@@ -249,9 +257,14 @@ async function executeAction(action: Action, event: AutomationEvent) {
         orderBy: { createdAt: "asc" },
         take: 60,
       });
+      const sentMediaUrls = history.filter((m) => m.direction === "OUTBOUND" && m.mediaUrl).map((m) => m.mediaUrl!);
+      const sentFiles = sentMediaUrls.length
+        ? await prisma.aISendableFile.findMany({ where: { fileUrl: { in: sentMediaUrls } }, select: { fileUrl: true, fileName: true } })
+        : [];
+      const sentFileNames = new Map(sentFiles.map((f) => [f.fileUrl, f.fileName]));
       const chatHistory: ChatMessage[] = history.map((m) => ({
         role: (m.direction === "INBOUND" ? "user" : "assistant") as "user" | "assistant",
-        content: buildMessageContent(m),
+        content: buildMessageContent(m, sentFileNames),
       }));
 
       const lastInbound = [...history].reverse().find((m) => m.direction === "INBOUND");
@@ -263,42 +276,57 @@ async function executeAction(action: Action, event: AutomationEvent) {
       if (!client) return;
       const instance = await resolveInstanceById(conversation.instanceId);
 
-      const attachedDoc = reply.attachDocumentId
-        ? await prisma.aISendableFile.findUnique({ where: { id: reply.attachDocumentId } })
-        : null;
+      const docs = reply.attachDocumentIds.length
+        ? (await prisma.aISendableFile.findMany({ where: { id: { in: reply.attachDocumentIds }, active: true } })).sort(
+            (a, b) => reply.attachDocumentIds.indexOf(a.id) - reply.attachDocumentIds.indexOf(b.id)
+          )
+        : [];
 
-      let result: SendTextResult;
-      let messageType: "TEXT" | "IMAGE" | "AUDIO" | "DOCUMENT" | "VIDEO" = "TEXT";
-      let mediaUrl: string | undefined;
+      // O texto vai como legenda do primeiro arquivo (audio nao tem legenda: ai o texto vai antes, separado).
+      const captionOnFirst = docs.length > 0 && mediaTypeFromMimetype(docs[0].mimeType) !== "audio";
+      const outgoing: Array<{ doc?: (typeof docs)[number]; text: string }> = [];
+      if (!captionOnFirst) outgoing.push({ text: reply.text });
+      docs.forEach((doc, i) => outgoing.push({ doc, text: i === 0 && captionOnFirst ? reply.text : "" }));
 
-      if (attachedDoc && instance) {
-        const buffer = fs.readFileSync(path.join(UPLOADS_DIR, path.basename(attachedDoc.fileUrl)));
-        const mediatype = mediaTypeFromMimetype(attachedDoc.mimeType);
-        result = await sendMediaMessage(instance, client.phone, buffer.toString("base64"), mediatype, attachedDoc.fileName, reply.text);
-        messageType = mediatype === "image" ? "IMAGE" : mediatype === "audio" ? "AUDIO" : mediatype === "video" ? "VIDEO" : "DOCUMENT";
-        mediaUrl = attachedDoc.fileUrl;
-      } else {
-        result = instance
-          ? await sendTextMessage(instance, client.phone, reply.text)
-          : { success: false, errorMessage: "Evolution API nao configurada" };
+      for (const item of outgoing) {
+        let result: SendTextResult;
+        let messageType: "TEXT" | "IMAGE" | "AUDIO" | "DOCUMENT" | "VIDEO" = "TEXT";
+        let mediaUrl: string | undefined;
+
+        if (!instance) {
+          result = { success: false, errorMessage: "Evolution API nao configurada" };
+        } else if (item.doc) {
+          const mediatype = mediaTypeFromMimetype(item.doc.mimeType);
+          try {
+            const buffer = fs.readFileSync(path.join(UPLOADS_DIR, path.basename(item.doc.fileUrl)));
+            result = await sendMediaMessage(instance, client.phone, buffer.toString("base64"), mediatype, item.doc.fileName, item.text || undefined);
+          } catch (err) {
+            logger.error({ err, fileUrl: item.doc.fileUrl }, "Arquivo da IA nao encontrado para envio");
+            result = { success: false, errorMessage: "Arquivo nao encontrado no servidor" };
+          }
+          messageType = mediatype === "image" ? "IMAGE" : mediatype === "audio" ? "AUDIO" : mediatype === "video" ? "VIDEO" : "DOCUMENT";
+          mediaUrl = item.doc.fileUrl;
+        } else {
+          result = await sendTextMessage(instance, client.phone, item.text);
+        }
+
+        const aiMessage = await prisma.message.create({
+          data: {
+            conversationId: event.conversationId,
+            direction: "OUTBOUND",
+            type: messageType,
+            content: item.text,
+            mediaUrl,
+            status: result.success ? "SENT" : "FAILED",
+            sender: "AI",
+            evolutionMessageId: result.evolutionMessageId,
+            errorMessage: result.errorMessage,
+            instanceId: instance?.instanceId ?? undefined,
+          },
+        });
+        await prisma.conversation.update({ where: { id: event.conversationId }, data: { lastMessageAt: new Date() } });
+        await publishEvent({ type: "message", conversationId: event.conversationId, message: aiMessage });
       }
-
-      const aiMessage = await prisma.message.create({
-        data: {
-          conversationId: event.conversationId,
-          direction: "OUTBOUND",
-          type: messageType,
-          content: reply.text,
-          mediaUrl,
-          status: result.success ? "SENT" : "FAILED",
-          sender: "AI",
-          evolutionMessageId: result.evolutionMessageId,
-          errorMessage: result.errorMessage,
-          instanceId: instance?.instanceId ?? undefined,
-        },
-      });
-      await prisma.conversation.update({ where: { id: event.conversationId }, data: { lastMessageAt: new Date() } });
-      await publishEvent({ type: "message", conversationId: event.conversationId, message: aiMessage });
       break;
     }
     case "notify_internal":
@@ -323,7 +351,7 @@ export async function buildAIContext(
   const sendableFilesList = await prisma.aISendableFile.findMany({
     where: { active: true, OR: [{ aiLinks: { none: {} } }, { aiLinks: { some: { aiSettingsId } } }] },
   });
-  const sendableFiles: SendableFileCandidate[] = sendableFilesList.map((f) => ({ id: f.id, fileName: f.fileName, description: f.description }));
+  const sendableFiles: SendableFileCandidate[] = sendableFilesList.map((f) => ({ id: f.id, fileName: fixUploadedFileName(f.fileName), description: f.description }));
   return { knowledgeContext, sendableFiles };
 }
 

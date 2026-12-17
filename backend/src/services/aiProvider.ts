@@ -27,8 +27,11 @@ export interface SendableFileCandidate {
 
 export interface AIReplyResult {
   text: string;
-  attachDocumentId?: string;
+  /** Arquivos enviaveis escolhidos pela IA, na ordem de envio (no maximo MAX_ATTACHMENTS). */
+  attachDocumentIds: string[];
 }
+
+const MAX_ATTACHMENTS = 3;
 
 type AISettingsRow = {
   id: string;
@@ -61,8 +64,18 @@ function buildKnowledgeContext(candidates: KnowledgeCandidate[]): string {
 
 function buildSendableFilesContext(files: SendableFileCandidate[]): string {
   if (files.length === 0) return "";
-  const items = files.map((f) => `[id: ${f.id}] ${f.fileName} — ${f.description}`).join("\n");
-  return `\n\nArquivos disponíveis para enviar ao cliente (preencha "anexar_documento_id" só se um destes fizer sentido para a resposta):\n${items}`;
+  const items = files.map((f) => `- [id: ${f.id}] ${f.fileName} — quando usar: ${f.description || "sem descrição"}`).join("\n");
+  return (
+    `\n\nARQUIVOS PARA ENVIAR AO CLIENTE (imagens, vídeos e documentos que vão junto da sua resposta no WhatsApp):\n${items}\n\n` +
+    `Regras de envio de arquivos:\n` +
+    `- Sempre que o cliente perguntar sobre um assunto que um destes arquivos cobre (pela descrição "quando usar" ou pelo nome), ` +
+    `ENVIE o arquivo colocando o id dele em "anexar_documentos_ids". Não descreva o conteúdo do arquivo no lugar de enviá-lo.\n` +
+    `- Se o cliente pedir explicitamente um arquivo, foto, tabela, vídeo ou material, envie o que corresponder.\n` +
+    `- Pode enviar até ${MAX_ATTACHMENTS} arquivos na mesma resposta quando o assunto pedir mais de um (ex.: os dois planos).\n` +
+    `- Não reenvie um arquivo que já foi enviado nesta conversa, a menos que o cliente peça de novo.\n` +
+    `- Se nenhum arquivo tiver relação com a mensagem, deixe "anexar_documentos_ids" vazio.\n` +
+    `- Escreva a mensagem considerando que o arquivo chega junto (ex.: "Te mandei aqui a tabela dos planos").`
+  );
 }
 
 function buildResponderTool(files: SendableFileCandidate[]) {
@@ -70,11 +83,12 @@ function buildResponderTool(files: SendableFileCandidate[]) {
     mensagem: { type: "string", description: "Texto da resposta ao cliente." },
   };
   if (files.length > 0) {
-    properties.anexar_documento_id = {
-      type: "string",
-      enum: files.map((f) => f.id),
+    properties.anexar_documentos_ids = {
+      type: "array",
+      items: { type: "string", enum: files.map((f) => f.id) },
+      maxItems: MAX_ATTACHMENTS,
       description:
-        "Opcional. Preencha só se um dos arquivos disponíveis para envio (ver lista no contexto) realmente ajudar a resposta ao cliente. Omita caso contrário.",
+        "Ids dos arquivos (da lista ARQUIVOS PARA ENVIAR AO CLIENTE) que devem ir junto com a resposta. Preencha sempre que o assunto da mensagem do cliente corresponder a um arquivo; vazio se nenhum tiver relação.",
     };
   }
   return {
@@ -87,7 +101,9 @@ function buildResponderTool(files: SendableFileCandidate[]) {
 function parseToolArguments(raw: unknown): AIReplyResult | null {
   const args = typeof raw === "string" ? JSON.parse(raw) : raw;
   if (!args?.mensagem) return null;
-  return { text: String(args.mensagem).trim(), attachDocumentId: args.anexar_documento_id || undefined };
+  const ids: unknown[] = Array.isArray(args.anexar_documentos_ids) ? args.anexar_documentos_ids : args.anexar_documento_id ? [args.anexar_documento_id] : [];
+  const attachDocumentIds = Array.from(new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))).slice(0, MAX_ATTACHMENTS);
+  return { text: String(args.mensagem).trim(), attachDocumentIds };
 }
 
 function toOpenAIContent(content: string | ContentPart[]) {
@@ -181,7 +197,7 @@ async function callOpenAI(
   }
   // Fallback: modelo respondeu em texto puro apesar do tool_choice forcado.
   const text = message?.content?.trim();
-  return text ? { text } : null;
+  return text ? { text, attachDocumentIds: [] } : null;
 }
 
 async function callAnthropic(
@@ -226,7 +242,7 @@ async function callAnthropic(
     .map((b: { type: string; text?: string }) => b.text ?? "")
     .join("")
     .trim();
-  return text ? { text } : null;
+  return text ? { text, attachDocumentIds: [] } : null;
 }
 
 async function callOpenAICompatible(
@@ -260,5 +276,5 @@ async function callOpenAICompatible(
     if (parsed) return parsed;
   }
   const text = message?.content?.trim();
-  return text ? { text } : null;
+  return text ? { text, attachDocumentIds: [] } : null;
 }

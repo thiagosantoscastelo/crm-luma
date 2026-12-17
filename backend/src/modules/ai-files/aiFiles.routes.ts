@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../config/prisma";
 import { authenticate, requireRole } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
-import { saveBufferToUploads } from "../../services/mediaStorage";
+import { saveBufferToUploads, fixUploadedFileName } from "../../services/mediaStorage";
 import { logAudit } from "../../services/auditLog";
 
 const upload = multer({
@@ -50,11 +50,11 @@ aiFilesRouter.post("/", upload.single("file"), async (req, res) => {
   const { description } = uploadSchema.parse(req.body);
   const aiSettingsIds = parseAiSettingsIds(req.body.aiSettingsIds);
 
-  const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, req.file.originalname);
+  const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, fixUploadedFileName(req.file.originalname));
 
   const file = await prisma.aISendableFile.create({
     data: {
-      fileName: req.file.originalname,
+      fileName: fixUploadedFileName(req.file.originalname),
       mimeType: req.file.mimetype,
       fileUrl: saved.relativeUrl,
       sizeBytes: req.file.size,
@@ -68,17 +68,34 @@ aiFilesRouter.post("/", upload.single("file"), async (req, res) => {
   res.status(201).json(created);
 });
 
-const updateSchema = z.object({ description: z.string().min(1).optional(), aiSettingsIds: z.array(z.string()).optional() });
+const updateSchema = z.object({
+  fileName: z.string().trim().min(1).max(200).optional(),
+  description: z.string().trim().min(1).optional(),
+  aiSettingsIds: z.union([z.array(z.string()), z.string()]).optional(),
+});
 
-aiFilesRouter.patch("/:id", async (req, res) => {
-  const data = updateSchema.parse(req.body);
-  const { aiSettingsIds, ...rest } = data;
+// Edita nome, descricao, IAs vinculadas e, opcionalmente, troca o arquivo (multipart com "file").
+// O arquivo antigo fica no servidor: mensagens ja enviadas continuam apontando para ele.
+aiFilesRouter.patch("/:id", upload.single("file"), async (req, res) => {
+  const { aiSettingsIds, ...rest } = updateSchema.parse(req.body);
   const existing = await prisma.aISendableFile.findUnique({ where: { id: req.params.id } });
   if (!existing) throw new AppError("Arquivo não encontrado", 404);
 
-  const updated = await prisma.aISendableFile.update({ where: { id: req.params.id }, data: rest });
-  if (aiSettingsIds !== undefined) await setAiLinks(req.params.id, aiSettingsIds);
-  await logAudit(req.user!.sub, "update", "AISendableFile", updated.id);
+  const replacement = req.file
+    ? (() => {
+        const originalName = fixUploadedFileName(req.file.originalname);
+        const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, originalName);
+        return { fileUrl: saved.relativeUrl, mimeType: req.file.mimetype, sizeBytes: req.file.size, fileName: originalName };
+      })()
+    : {};
+
+  const updated = await prisma.aISendableFile.update({
+    where: { id: req.params.id },
+    // Nome digitado tem prioridade sobre o nome do arquivo novo
+    data: { ...replacement, ...rest },
+  });
+  if (aiSettingsIds !== undefined) await setAiLinks(req.params.id, parseAiSettingsIds(aiSettingsIds));
+  await logAudit(req.user!.sub, "update", "AISendableFile", updated.id, { fields: Object.keys(rest), fileReplaced: !!req.file });
   const result = await prisma.aISendableFile.findUnique({ where: { id: req.params.id }, include: { aiLinks: { select: { aiSettingsId: true } } } });
   res.json(result);
 });

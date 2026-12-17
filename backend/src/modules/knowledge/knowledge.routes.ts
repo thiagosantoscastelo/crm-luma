@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../config/prisma";
 import { authenticate, requireRole } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
-import { saveBufferToUploads } from "../../services/mediaStorage";
+import { saveBufferToUploads, fixUploadedFileName } from "../../services/mediaStorage";
 import { processDocument } from "../../services/knowledgeBase";
 import { logAudit } from "../../services/auditLog";
 
@@ -49,11 +49,11 @@ knowledgeRouter.post("/", upload.single("file"), async (req, res) => {
   const description = typeof req.body.description === "string" ? req.body.description : undefined;
   const aiSettingsIds = parseAiSettingsIds(req.body.aiSettingsIds);
 
-  const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, req.file.originalname);
+  const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, fixUploadedFileName(req.file.originalname));
 
   const document = await prisma.knowledgeDocument.create({
     data: {
-      fileName: req.file.originalname,
+      fileName: fixUploadedFileName(req.file.originalname),
       mimeType: req.file.mimetype,
       fileUrl: saved.relativeUrl,
       sizeBytes: req.file.size,

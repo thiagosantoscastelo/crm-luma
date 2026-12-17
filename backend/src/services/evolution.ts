@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from "axios";
 import { logger } from "../config/logger";
 import { InstanceCredentials } from "./whatsappInstances";
+import { toSafeFileName } from "./mediaStorage";
 
 const clientCache = new Map<string, AxiosInstance>();
 
@@ -65,7 +66,7 @@ export async function sendMediaMessage(
     const response = await clientFor(instance).post(`/message/sendMedia/${instance.instanceName}`, {
       number: normalizeNumber(phone),
       mediatype,
-      fileName,
+      fileName: toSafeFileName(fileName),
       caption,
       media: base64,
     });

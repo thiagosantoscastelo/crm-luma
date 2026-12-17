@@ -6,7 +6,7 @@ import { authenticate } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import { mediaTypeFromMimetype, sendMediaMessage, sendTextMessage, SendTextResult } from "../../services/evolution";
 import { resolveInstanceById } from "../../services/whatsappInstances";
-import { saveBufferToUploads } from "../../services/mediaStorage";
+import { saveBufferToUploads, fixUploadedFileName } from "../../services/mediaStorage";
 import { cancelPendingFollowUpsForClient } from "../../services/automationEngine";
 import { publishEvent } from "../../services/eventBus";
 import { findOrCreateOpenConversation } from "../../services/conversationHelper";
@@ -136,9 +136,9 @@ conversationsRouter.post("/:id/messages/media", upload.single("file"), async (re
 
   const instance = await resolveInstanceById(conversation.instanceId);
   const result: SendTextResult = instance
-    ? await sendMediaMessage(instance, conversation.whatsappNumber, base64, mediatype, req.file.originalname, caption)
+    ? await sendMediaMessage(instance, conversation.whatsappNumber, base64, mediatype, fixUploadedFileName(req.file.originalname), caption)
     : { success: false, errorMessage: "Evolution API nao configurada" };
-  const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, req.file.originalname);
+  const saved = saveBufferToUploads(req.file.buffer, req.file.mimetype, fixUploadedFileName(req.file.originalname));
 
   const message = await prisma.message.create({
     data: {

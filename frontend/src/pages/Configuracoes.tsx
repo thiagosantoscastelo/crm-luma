@@ -970,6 +970,9 @@ function SendableFilesTab() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [aiSettingsIds, setAiSettingsIds] = useState<string[]>([]);
+  const [editing, setEditing] = useState<AISendableFile | null>(null);
+  const [editAiIds, setEditAiIds] = useState<string[]>([]);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const { data: files, isLoading } = useQuery({
     queryKey: ["ai-sendable-files"],
@@ -1007,6 +1010,43 @@ function SendableFilesTab() {
     mutationFn: async (id: string) => api.delete(`/ai-files/${id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["ai-sendable-files"] }),
   });
+
+  const editMutation = useMutation({
+    mutationFn: async ({ id, formData }: { id: string; formData: FormData }) =>
+      api.patch(`/ai-files/${id}`, formData, { headers: { "Content-Type": "multipart/form-data" } }),
+    onSuccess: () => {
+      setEditing(null);
+      setEditError(null);
+      queryClient.invalidateQueries({ queryKey: ["ai-sendable-files"] });
+    },
+    onError: (err) => setEditError(getApiErrorMessage(err)),
+    meta: { skipGlobalErrorToast: true },
+  });
+
+  function openEdit(file: AISendableFile) {
+    setEditError(null);
+    setEditAiIds(file.aiLinks?.map((l) => l.aiSettingsId) ?? []);
+    setEditing(file);
+  }
+
+  function handleEditSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editing) return;
+    const form = new FormData(e.currentTarget);
+    const fileName = String(form.get("fileName") ?? "").trim();
+    const description = String(form.get("description") ?? "").trim();
+    const newFile = (e.currentTarget.elements.namedItem("file") as HTMLInputElement)?.files?.[0];
+    if (!fileName || !description) {
+      setEditError("Nome e descrição são obrigatórios");
+      return;
+    }
+    const formData = new FormData();
+    formData.append("fileName", fileName);
+    formData.append("description", description);
+    formData.append("aiSettingsIds", JSON.stringify(editAiIds));
+    if (newFile) formData.append("file", newFile);
+    editMutation.mutate({ id: editing.id, formData });
+  }
 
   function handleUploadSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1069,6 +1109,9 @@ function SendableFilesTab() {
               </div>
               <div className="flex flex-shrink-0 items-center gap-2">
                 <Switch checked={file.active} onChange={() => toggleMutation.mutate(file.id)} />
+                <button onClick={() => openEdit(file)} className="rounded-lg p-2 text-ink-600 hover:bg-ink-100" title="Editar arquivo">
+                  <Pencil size={16} />
+                </button>
                 <button onClick={() => deleteMutation.mutate(file.id)} className="rounded-lg p-2 text-red-600 hover:bg-red-50">
                   <Trash2 size={16} />
                 </button>
@@ -1100,6 +1143,47 @@ function SendableFilesTab() {
           </Button>
         </form>
       </Modal>
+
+      <Modal open={!!editing} onClose={() => setEditing(null)} title="Editar arquivo para envio">
+        {editing && (
+          <form key={editing.id} onSubmit={handleEditSubmit} className="space-y-4">
+            <div>
+              <Label>Nome do arquivo</Label>
+              <Input name="fileName" defaultValue={editing.fileName} required />
+              <p className="mt-1 text-xs text-ink-400">No WhatsApp o nome vai sem acentos nem caracteres especiais.</p>
+            </div>
+            <div>
+              <Label>Descrição (a IA decide quando enviar com base nisso)</Label>
+              <Textarea name="description" rows={3} defaultValue={editing.description} required />
+            </div>
+            <AiScopeCheckboxes aiSettingsList={aiSettingsList ?? []} selected={editAiIds} onChange={setEditAiIds} />
+            <div>
+              <Label>Trocar arquivo (opcional)</Label>
+              <p className="mb-1 text-xs text-ink-500">
+                Atual:{" "}
+                <a href={sendableFileSrc(editing.fileUrl)} target="_blank" rel="noreferrer" className="underline">
+                  ver arquivo
+                </a>{" "}
+                · {formatBytes(editing.sizeBytes)}
+              </p>
+              <input
+                name="file"
+                type="file"
+                className="block w-full text-sm text-ink-700 file:mr-3 file:rounded-lg file:border-0 file:bg-ink-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink-700 hover:file:bg-ink-200"
+              />
+            </div>
+            {editError && <p className="text-sm text-red-600">{editError}</p>}
+            <Button type="submit" className="w-full" loading={editMutation.isPending}>
+              Salvar alterações
+            </Button>
+          </form>
+        )}
+      </Modal>
     </>
   );
+}
+
+function sendableFileSrc(fileUrl: string) {
+  const base = import.meta.env.VITE_API_URL ?? "http://localhost:3333";
+  return fileUrl.startsWith("http") ? fileUrl : `${base}${fileUrl}`;
 }
