@@ -6,6 +6,7 @@ import { sendTextMessage, SendTextResult } from "../services/evolution";
 import { resolveInstanceByPurpose } from "../services/whatsappInstances";
 import { findOrCreateOpenConversation } from "../services/conversationHelper";
 import { publishEvent } from "../services/eventBus";
+import { noResponseSkipReason } from "../services/followUpEligibility";
 
 interface FollowUpStep {
   message: string;
@@ -45,9 +46,62 @@ async function findEligibleClientsForNoResponse(hours: number): Promise<{ client
     include: { messages: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
 
-  return conversations
-    .filter((c) => c.messages[0]?.direction === "OUTBOUND")
-    .map((c) => ({ clientId: c.clientId, conversationId: c.id }));
+  const silent = conversations.filter((c) => c.messages[0]?.direction === "OUTBOUND");
+  if (silent.length === 0) return [];
+
+  const clientIds = [...new Set(silent.map((c) => c.clientId))];
+  const [clients, clientConversations, lastInbound, lastRuns] = await Promise.all([
+    prisma.client.findMany({
+      where: { id: { in: clientIds } },
+      select: {
+        id: true,
+        funnelStage: { select: { name: true } },
+        clientServices: { where: { status: "ATIVO" }, select: { id: true }, take: 1 },
+      },
+    }),
+    // todas as conversas do cliente (inclusive resolvidas), para achar a ultima resposta dele
+    prisma.conversation.findMany({ where: { clientId: { in: clientIds } }, select: { id: true, clientId: true } }),
+    prisma.message.groupBy({
+      by: ["conversationId"],
+      where: { direction: "INBOUND", conversation: { clientId: { in: clientIds } } },
+      _max: { createdAt: true },
+    }),
+    prisma.followUpRun.groupBy({
+      by: ["clientId"],
+      where: { clientId: { in: clientIds }, followUp: { triggerType: "NO_RESPONSE" } },
+      _max: { createdAt: true },
+    }),
+  ]);
+
+  const clientById = new Map(clients.map((c) => [c.id, c]));
+  const conversationClient = new Map(clientConversations.map((c) => [c.id, c.clientId]));
+  const lastInboundByClient = new Map<string, Date>();
+  for (const row of lastInbound) {
+    const clientId = conversationClient.get(row.conversationId);
+    const at = row._max.createdAt;
+    if (!clientId || !at) continue;
+    const current = lastInboundByClient.get(clientId);
+    if (!current || at > current) lastInboundByClient.set(clientId, at);
+  }
+  const lastRunByClient = new Map(lastRuns.map((r) => [r.clientId, r._max.createdAt]));
+
+  const eligible: { clientId: string; conversationId: string }[] = [];
+  for (const conversation of silent) {
+    const client = clientById.get(conversation.clientId);
+    const reason = noResponseSkipReason({
+      aiEnabled: conversation.aiEnabled,
+      hasActiveService: (client?.clientServices.length ?? 0) > 0,
+      funnelStageName: client?.funnelStage?.name ?? null,
+      lastNoResponseRunAt: lastRunByClient.get(conversation.clientId) ?? null,
+      lastInboundAt: lastInboundByClient.get(conversation.clientId) ?? null,
+    });
+    if (reason) {
+      logger.debug({ clientId: conversation.clientId, reason }, "Follow-up sem resposta ignorado");
+      continue;
+    }
+    eligible.push({ clientId: conversation.clientId, conversationId: conversation.id });
+  }
+  return eligible;
 }
 
 async function findEligibleClientsForStuckInStage(funnelStageId: string, days: number): Promise<{ clientId: string }[]> {
