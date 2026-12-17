@@ -695,6 +695,8 @@ model SocialAgentSettings {
   notifyWhatsApp     Boolean   @default(true) @map("notify_whatsapp")
   maxOffersPerWeek   Int       @default(1) @map("max_offers_per_week")
   webResearchEnabled Boolean   @default(true) @map("web_research_enabled")
+  metaAppId          String?   @map("meta_app_id") // app da Meta usado no login com Facebook
+  metaAppSecretEncrypted String? @map("meta_app_secret_encrypted") // chave secreta do app, criptografada
   lastDailyRunAt     DateTime? @map("last_daily_run_at")
   lastDailyRunStatus String?   @map("last_daily_run_status") @db.Text
   createdAt          DateTime  @default(now()) @map("created_at")
