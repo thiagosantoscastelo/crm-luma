@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { prisma } from "../../config/prisma";
 import { logger } from "../../config/logger";
-import { runAutomationsForEvent, cancelPendingFollowUpsForClient } from "../../services/automationEngine";
-import { returnFromFupsOnAgentReply } from "../../services/fupsFlow";
+import { runAutomationsForEvent } from "../../services/automationEngine";
+import { returnFromFupsOnAgentReply, handOverToAIOnLeadReply } from "../../services/fupsFlow";
 import { getBase64FromMediaMessage } from "../../services/evolution";
 import { resolveInstanceByName, InstanceCredentials } from "../../services/whatsappInstances";
 import { saveBase64ToUploads } from "../../services/mediaStorage";
@@ -193,7 +193,8 @@ async function handleInboundMessage(instanceName: string | undefined, data: Evol
 
   await publishEvent({ type: "message", conversationId: conversation.id, message });
 
-  await cancelPendingFollowUpsForClient(client.id);
+  // Respondeu um follow-up: o fluxo para e a IA assume (antes das automacoes, que disparam a IA)
+  await handOverToAIOnLeadReply(client.id, conversation.id);
 
   if (isNewConversation) {
     await runAutomationsForEvent({ trigger: "new_conversation", clientId: client.id, conversationId: conversation.id });
