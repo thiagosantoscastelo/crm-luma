@@ -7,6 +7,7 @@ import rateLimit from "express-rate-limit";
 import { prisma } from "../../config/prisma";
 import { env } from "../../config/env";
 import { logAudit } from "../../services/auditLog";
+import { isLegacyDefaultPassword } from "../auth/passwordPolicy";
 import {
   clientSecretFor,
   isAllowedRedirectUri,
@@ -245,6 +246,14 @@ oauthRouter.post("/oauth/authorize", form, loginRateLimit, async (req, res) => {
   const valid = !!user && user.active && password.length > 0 && (await bcrypt.compare(password, user.passwordHash));
   if (!valid || !user) {
     return renderPage(res, 401, loginForm(req.body.req, client.name, authRequest.ru, "E-mail ou senha incorretos."), authRequest.ru);
+  }
+  if (isLegacyDefaultPassword(password)) {
+    return renderPage(
+      res,
+      403,
+      loginForm(req.body.req, client.name, authRequest.ru, "Esta conta ainda usa a senha padrão. Troque a senha no painel do CRM antes de conectar."),
+      authRequest.ru
+    );
   }
 
   const code = signOAuthToken(

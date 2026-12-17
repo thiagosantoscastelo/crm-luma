@@ -63,7 +63,7 @@ npm install
 npm run dev             # http://localhost:5173
 ```
 
-Usuário administrador padrão criado pelo seed: `admin@lumabeneficios.com.br` / `TrocarSenha123!` — troque a senha assim que possível.
+O seed cria o primeiro administrador com o e-mail de `SEED_ADMIN_EMAIL` (padrão `admin@lumabeneficios.com.br`) e a senha de `SEED_ADMIN_PASSWORD`. Sem essa variável, ele gera uma senha aleatória e a mostra uma única vez no log. Não existe senha padrão fixa. Quem entrar com a senha padrão antiga, publicada em versões anteriores deste README, só consegue trocar a senha antes de usar o painel.
 
 ## Webhook da Evolution API
 
