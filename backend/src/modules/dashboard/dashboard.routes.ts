@@ -3,6 +3,10 @@ import { prisma } from "../../config/prisma";
 import { authenticate } from "../../middlewares/auth";
 import { daysUntilNextDueDate } from "../../services/billingSchedule";
 import { summarizeInterestByPlan } from "../../services/leadPlanInterest";
+import { AppError } from "../../middlewares/errorHandler";
+import { buildXlsx } from "../../services/xlsx";
+import { toSafeFileName } from "../../services/mediaStorage";
+import { getMetricDetail } from "./dashboardDetails";
 
 export const dashboardRouter = Router();
 dashboardRouter.use(authenticate);
@@ -94,4 +98,21 @@ dashboardRouter.get("/metrics", async (_req, res) => {
       allServices
     ),
   });
+});
+
+// Lista que forma cada marcador. Com ?format=xlsx devolve a planilha para download.
+dashboardRouter.get("/metrics/:metric/details", async (req, res) => {
+  const detail = await getMetricDetail(req.params.metric);
+  if (!detail) throw new AppError("Marcador nao encontrado", 404);
+
+  if (req.query.format === "xlsx") {
+    const date = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    const fileName = `${toSafeFileName(detail.title).replace(/[ .]+/g, "-")}-${date}.xlsx`;
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.send(buildXlsx(detail.title, detail.columns, detail.rows));
+    return;
+  }
+
+  res.json(detail);
 });

@@ -27,9 +27,11 @@ import {
   PauseCircle,
   PlayCircle,
   ShoppingBag,
+  Trash2,
 } from "lucide-react";
 import { api, getApiErrorMessage } from "../api/client";
 import { ClientService, Conversation, ConversationStatus, FunnelStage, Message, Service, User } from "../types";
+import { useAuth } from "../context/AuthContext";
 import { Badge, LoadingState, EmptyState, Select, Modal, Label, Input, Textarea, Button } from "../components/ui";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3333";
@@ -388,6 +390,19 @@ export function Inbox() {
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },
     meta: { skipGlobalErrorToast: true },
+  });
+
+  const { user: currentUser } = useAuth();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => api.delete(`/conversations/${id}`),
+    onSuccess: () => {
+      setDeleteOpen(false);
+      setSelectedId(null);
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    },
+    onError: (err) => setDeleteError(getApiErrorMessage(err)),
   });
 
   const statusMutation = useMutation({
@@ -784,6 +799,37 @@ export function Inbox() {
                   >
                     <CheckCircle2 size={16} />
                   </button>
+                  {currentUser?.role === "ADMIN" && (
+                    <button
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteOpen(true);
+                      }}
+                      title="Excluir conversa"
+                      className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-red-50 hover:text-red-700"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                  <Modal open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Excluir conversa">
+                    <p className="text-sm text-ink-700">
+                      A conversa com <strong>{selected.client?.name ?? selected.whatsappNumber}</strong> e todas as mensagens dela serão
+                      apagadas do CRM. Essa ação não pode ser desfeita.
+                    </p>
+                    <p className="mt-2 text-xs text-ink-500">
+                      O cadastro do cliente continua. No WhatsApp do celular nada é apagado. Se o cliente mandar mensagem de novo, uma
+                      conversa nova é aberta.
+                    </p>
+                    {deleteError && <p className="mt-3 text-sm text-red-700">{deleteError}</p>}
+                    <div className="mt-5 flex justify-end gap-2">
+                      <Button variant="secondary" onClick={() => setDeleteOpen(false)}>
+                        Cancelar
+                      </Button>
+                      <Button variant="danger" loading={deleteMutation.isPending} onClick={() => deleteMutation.mutate(selected.id)}>
+                        Excluir conversa
+                      </Button>
+                    </div>
+                  </Modal>
                 </div>
               </div>
               <div className="mt-2.5 flex flex-wrap items-center gap-2 lg:pl-[50px]">

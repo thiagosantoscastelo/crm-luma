@@ -2,7 +2,7 @@ import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { prisma } from "../../config/prisma";
-import { authenticate } from "../../middlewares/auth";
+import { authenticate, requireRole } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import { mediaTypeFromMimetype, sendMediaMessage, sendTextMessage, SendTextResult } from "../../services/evolution";
 import { resolveInstanceById } from "../../services/whatsappInstances";
@@ -168,6 +168,24 @@ conversationsRouter.post("/:id/messages/media", upload.single("file"), async (re
   }
 
   res.status(201).json(message);
+});
+
+// Exclui a conversa e as mensagens dela (cascade). O cliente, os servicos e os follow-ups
+// continuam: os follow-ups ficam so sem o vinculo com a conversa (SET NULL).
+conversationsRouter.delete("/:id", requireRole("ADMIN"), async (req, res) => {
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, clientId: true, whatsappNumber: true, _count: { select: { messages: true } } },
+  });
+  if (!conversation) throw new AppError("Conversa nao encontrada", 404);
+
+  await prisma.conversation.delete({ where: { id: conversation.id } });
+  await logAudit(req.user!.sub, "delete", "Conversation", conversation.id, {
+    clientId: conversation.clientId,
+    whatsappNumber: conversation.whatsappNumber,
+    messages: conversation._count.messages,
+  });
+  res.status(204).send();
 });
 
 conversationsRouter.put("/:id/status", async (req, res) => {
