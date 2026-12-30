@@ -11,7 +11,7 @@ import { getAuxOpenAIKey } from "../knowledgeBase";
 import { brandSystemPrompt, getSocialSettings, recentRejections, SEGMENT_LABELS, servicesCatalog } from "./context";
 import { buildFinalCaption, FORMAT_SPECS, normalizeHashtags, PILLARS, HUMAN_INPUT_PILLARS, Pillar } from "./editorial";
 import { generateStructured, resolveAgentModel } from "./llm";
-import { BrandStyle, generateBaseImage, renderSlide } from "./artRenderer";
+import { BrandStyle, generateBaseImage, normalizeImageStyle, renderSlide } from "./artRenderer";
 import { notifyApprovalRequest } from "./notifier";
 
 interface Slide {
@@ -123,7 +123,7 @@ export async function renderMedia(post: Pick<SocialPost, "id" | "format">, versi
   }
 }
 
-export async function generatePostContent(postId: string, feedback?: string | null): Promise<void> {
+export async function generatePostContent(postId: string, feedback?: string | null, forceNewImage = false): Promise<void> {
   // Reserva atomica: so um worker gera por vez e so a partir de estados permitidos
   const claimed = await prisma.socialPost.updateMany({
     where: { id: postId, status: { in: ["PLANNED", "CHANGES_REQUESTED", "FAILED"] } },
@@ -208,12 +208,12 @@ ${JSON.stringify(content.slides, null, 2)}`,
     // Imagem de fundo: reaproveita a anterior em ajustes so de texto
     let base: Buffer | null = null;
     const notes = [...(review.notes ?? [])];
-    if (feedback && !content.regenerateImage) base = await previousBase(post.id, post.version);
+    if (feedback && !content.regenerateImage && !forceNewImage) base = await previousBase(post.id, post.version);
     if (!base) {
       const openaiKey = await getAuxOpenAIKey();
       if (openaiKey) {
         try {
-          base = await generateBaseImage(openaiKey, settings.imageModel, content.visualBrief, post.format);
+          base = await generateBaseImage(openaiKey, settings.imageModel, content.visualBrief, post.format, normalizeImageStyle(post.imageStyle ?? settings.imageStyle));
         } catch (err) {
           logger.warn({ err: (err as Error).message }, "LUMA SOCIAL AI: falha ao gerar imagem — usando arte tipográfica");
           notes.push({ severity: "atencao", message: `Imagem por IA indisponível (${(err as Error).message.slice(0, 160)}); foi usada arte tipográfica da marca.` });

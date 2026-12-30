@@ -687,6 +687,7 @@ model SocialAgentSettings {
   enabled            Boolean   @default(false)
   aiSettingsId       String?   @map("ai_settings_id") // qual IA (provider/chave/modelo) o agente usa; null = IA padrao ativa
   imageModel         String    @default("gpt-image-2") @map("image_model") // OpenAI Images (usa a chave OpenAI auxiliar)
+  imageStyle         String    @default("PROFESSIONAL") @map("image_style") // estilo padrao das imagens por IA (PROFESSIONAL | ANIMATION_3D | REALISTIC)
   timezone           String    @default("America/Sao_Paulo")
   dailyRunHour       Int       @default(6) @map("daily_run_hour") // hora local da rotina diaria (pesquisa + criacao)
   leadDays           Int       @default(1) @map("lead_days") // com quantos dias de antecedencia criar a peca para aprovacao
@@ -791,6 +792,7 @@ model SocialPost {
   hashtags        String[]         @default([])
   overlayTexts    Json             @default("[]") // textos da(s) arte(s), um por slide — revisados antes de aplicar
   visualBrief     String?          @map("visual_brief") @db.Text // prompt da imagem (sem texto embutido)
+  imageStyle      String?          @map("image_style") // estilo escolhido para esta peca; null = padrao das configuracoes
   videoScript     String?          @map("video_script") @db.Text // roteiro para Reels
   rationale       String?          @db.Text // justificativa estrategica
   researchRefs    Json             @default("[]") @map("research_refs") // [{title,url,source}] — so referencias reais

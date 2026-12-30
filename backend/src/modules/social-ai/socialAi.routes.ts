@@ -25,6 +25,7 @@ import {
   retryFailedPublication,
   revokeApproval,
 } from "../../services/social/workflow";
+import { IMAGE_STYLES } from "../../services/social/artRenderer";
 
 // LUMA SOCIAL AI — somente administradores (aprovacao expressa e sempre de um ADMIN autenticado)
 export const socialAiRouter = Router();
@@ -170,7 +171,7 @@ socialAiRouter.post("/posts/:id/approve", async (req, res) => {
 });
 
 socialAiRouter.post("/posts/:id/request-changes", async (req, res) => {
-  const body = z.object({ version: z.number().int(), feedback: z.string().trim().min(5, "Descreva o ajuste desejado") }).parse(req.body);
+  const body = z.object({ version: z.number().int(), feedback: z.string().trim().min(5, "Descreva o ajuste desejado"), imageStyle: z.enum(IMAGE_STYLES).nullable().optional() }).parse(req.body);
   await requestChanges(idParam(req.params.id), req.user!.sub, body);
   await logAudit(req.user!.sub, "request_changes", "SocialPost", req.params.id, { version: body.version });
   res.json({ ok: true });
@@ -230,7 +231,9 @@ socialAiRouter.post("/posts/:id/regenerate", async (req, res) => {
   if (!post) throw new AppError("Publicação não encontrada", 404);
   if (!["PLANNED", "FAILED", "CHANGES_REQUESTED"].includes(post.status)) throw new AppError("Use 'Solicitar alterações' para refazer uma peça pronta", 409);
   const feedback = (req.body?.feedback as string | undefined) ?? post.pendingFeedback;
-  await socialAiQueue.add("generate", { postId: id, feedback }, { jobId: `generate-${id}-v${post.version}-r${Date.now()}`, removeOnComplete: true });
+  const { imageStyle } = z.object({ imageStyle: z.enum(IMAGE_STYLES).nullable().optional() }).parse(req.body ?? {});
+  if (imageStyle !== undefined) await prisma.socialPost.update({ where: { id }, data: { imageStyle } });
+  await socialAiQueue.add("generate", { postId: id, feedback, newImage: imageStyle !== undefined }, { jobId: `generate-${id}-v${post.version}-r${Date.now()}`, removeOnComplete: true });
   res.json({ ok: true });
 });
 
@@ -288,6 +291,7 @@ socialAiRouter.put("/settings", async (req, res) => {
       enabled: z.boolean(),
       aiSettingsId: z.string().nullable(),
       imageModel: z.string().min(1),
+      imageStyle: z.enum(IMAGE_STYLES),
       dailyRunHour: z.number().int().min(0).max(23),
       leadDays: z.number().int().min(0).max(7),
       planningDays: z.number().int().min(3).max(30),

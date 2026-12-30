@@ -54,13 +54,14 @@ export async function approvePost(id: string, userId: string, input: { version: 
   return prisma.socialPost.findUnique({ where: { id } });
 }
 
-export async function requestChanges(id: string, userId: string, input: { version: number; feedback: string }) {
+export async function requestChanges(id: string, userId: string, input: { version: number; feedback: string; imageStyle?: string | null }) {
   const post = await loadPost(id);
   if (!canDecide(post.status) && post.status !== "FAILED") throw new AppError("Esta publicação não está aguardando decisão", 409);
   if (input.version !== post.version) throw new AppError("O conteúdo foi alterado enquanto você revisava. Recarregue a página.", 409);
-  await prisma.socialPost.update({ where: { id }, data: { status: "CHANGES_REQUESTED", pendingFeedback: input.feedback } });
+  const styleChanged = input.imageStyle !== undefined && input.imageStyle !== post.imageStyle;
+  await prisma.socialPost.update({ where: { id }, data: { status: "CHANGES_REQUESTED", pendingFeedback: input.feedback, ...(styleChanged ? { imageStyle: input.imageStyle } : {}) } });
   await prisma.socialPostRevision.create({ data: { postId: id, version: post.version, action: "CHANGES_REQUESTED", userId, note: input.feedback } });
-  await socialAiQueue.add("generate", { postId: id, feedback: input.feedback }, { jobId: `generate-${id}-v${post.version}-fb`, removeOnComplete: true });
+  await socialAiQueue.add("generate", { postId: id, feedback: input.feedback, newImage: styleChanged }, { jobId: `generate-${id}-v${post.version}-fb`, removeOnComplete: true });
 }
 
 export async function rejectPost(id: string, userId: string, input: { version: number; reason?: string }) {

@@ -22,15 +22,42 @@ export interface BrandStyle {
 // Geracao da imagem base (OpenAI Images)
 // ------------------------------------------------------------
 
-export async function generateBaseImage(apiKey: string, imageModel: string, prompt: string, format: SocialFormat): Promise<Buffer> {
+export const IMAGE_STYLES = ["PROFESSIONAL", "ANIMATION_3D", "REALISTIC"] as const;
+export type ImageStyle = (typeof IMAGE_STYLES)[number];
+
+export function normalizeImageStyle(value: string | null | undefined): ImageStyle {
+  return (IMAGE_STYLES as readonly string[]).includes(value ?? "") ? (value as ImageStyle) : "PROFESSIONAL";
+}
+
+// Instrucoes de estilo acrescentadas ao prompt da imagem (sem citar marcas/estudios)
+const STYLE_PROMPTS: Record<ImageStyle, string[]> = {
+  PROFESSIONAL: [
+    "Fotografia/ilustração profissional, iluminação natural, composição limpa com espaço livre na parte inferior para texto.",
+    "Pessoas e animais devem parecer reais e respeitosos.",
+  ],
+  ANIMATION_3D: [
+    "Estilo: ilustração 3D no estilo de filme de animação para toda a família — personagens expressivos e fofos, olhos grandes, formas arredondadas, cores vibrantes e acolhedoras, iluminação suave de estúdio, texturas macias, alto nível de detalhe.",
+    "Personagens originais (não copie personagens ou marcas existentes). Composição limpa com espaço livre na parte inferior para texto.",
+  ],
+  REALISTIC: [
+    "Estilo: fotografia ultrarrealista, como feita por câmera profissional full-frame com lente 50mm, luz natural, profundidade de campo rasa, cores naturais, pele, pelos e texturas detalhados, sem aparência de ilustração ou 3D.",
+    "Momento espontâneo e autêntico. Composição limpa com espaço livre na parte inferior para texto.",
+  ],
+};
+
+export function buildImagePrompt(prompt: string, style: ImageStyle): string {
+  return [
+    prompt,
+    ...STYLE_PROMPTS[style],
+    "IMPORTANTE: a imagem NÃO deve conter nenhum texto, letras, números, logotipos, marcas d'água ou marcas de terceiros.",
+    "Tudo respeitoso; nada mórbido, sem caixões ou cenas de sofrimento explícito.",
+  ].join(" ");
+}
+
+export async function generateBaseImage(apiKey: string, imageModel: string, prompt: string, format: SocialFormat, style: ImageStyle = "PROFESSIONAL"): Promise<Buffer> {
   const spec = FORMAT_SPECS[format];
   const size = spec.height > spec.width ? "1024x1536" : "1024x1024";
-  const fullPrompt = [
-    prompt,
-    "Fotografia/ilustração profissional, iluminação natural, composição limpa com espaço livre na parte inferior para texto.",
-    "IMPORTANTE: a imagem NÃO deve conter nenhum texto, letras, números, logotipos, marcas d'água ou marcas de terceiros.",
-    "Pessoas e animais devem parecer reais e respeitosos; nada mórbido, sem caixões ou cenas de sofrimento explícito.",
-  ].join(" ");
+  const fullPrompt = buildImagePrompt(prompt, style);
 
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" };
   const request = (model: string) =>

@@ -12,3 +12,18 @@ describe("pickImageModel", () => {
     expect(pickImageModel(["gpt-image-2"], "gpt-image-2")).toBeNull();
   });
 });
+
+describe("buildImagePrompt", () => {
+  it("aplica o estilo escolhido e mantem a regra de imagem sem texto", async () => {
+    const { buildImagePrompt, normalizeImageStyle } = await import("../social/artRenderer");
+    const pixar = buildImagePrompt("cachorro feliz", "ANIMATION_3D");
+    expect(pixar).toContain("ilustração 3D");
+    expect(pixar).toContain("NÃO deve conter nenhum texto");
+    expect(pixar).not.toMatch(/disney|pixar/i);
+    expect(buildImagePrompt("x", "REALISTIC")).toContain("ultrarrealista");
+    expect(buildImagePrompt("x", "PROFESSIONAL")).toContain("Fotografia/ilustração profissional");
+    expect(normalizeImageStyle(null)).toBe("PROFESSIONAL");
+    expect(normalizeImageStyle("REALISTIC")).toBe("REALISTIC");
+    expect(normalizeImageStyle("lixo")).toBe("PROFESSIONAL");
+  });
+});

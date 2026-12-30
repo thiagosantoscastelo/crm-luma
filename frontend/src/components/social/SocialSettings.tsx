@@ -5,12 +5,13 @@ import { CheckCircle2, PlugZap, RefreshCw, Trash2, Upload, XCircle } from "lucid
 import { api, getApiErrorMessage } from "../../api/client";
 import { toastError, toastSuccess } from "../Toast";
 import { Badge, Button, Card, Input, Label, LoadingState, Select, Switch, Textarea } from "../ui";
-import { FORMATS, Format, NETWORKS, Network, fmtDateTime, mediaUrl } from "./shared";
+import { FORMATS, Format, IMAGE_STYLES, NETWORKS, Network, fmtDateTime, mediaUrl } from "./shared";
 
 interface Settings {
   enabled: boolean;
   aiSettingsId: string | null;
   imageModel: string;
+  imageStyle: string;
   dailyRunHour: number;
   leadDays: number;
   planningDays: number;
@@ -116,6 +117,17 @@ export function SocialSettings() {
               <Label>Modelo de imagem (OpenAI)</Label>
               <Input value={form.imageModel} onChange={(e) => set("imageModel", e.target.value)} />
               <p className="mt-1 text-xs text-ink-400">Usa a chave OpenAI auxiliar de Configurações → IA.</p>
+            </div>
+            <div>
+              <Label>Estilo das imagens por IA</Label>
+              <Select value={form.imageStyle ?? "PROFESSIONAL"} onChange={(e) => set("imageStyle", e.target.value)}>
+                {Object.entries(IMAGE_STYLES).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-ink-400">Padrão para as novas peças. Dá para trocar em cada publicação ao recriar ou pedir ajuste.</p>
             </div>
             <div>
               <Label>Hora da rotina diária</Label>

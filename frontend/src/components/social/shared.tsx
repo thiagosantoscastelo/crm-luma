@@ -42,6 +42,12 @@ export interface ReviewNote {
   message: string;
 }
 
+export const IMAGE_STYLES: Record<string, string> = {
+  PROFESSIONAL: "Profissional (atual)",
+  ANIMATION_3D: "Animação 3D (estilo Disney/Pixar)",
+  REALISTIC: "Realista",
+};
+
 export interface SocialPost {
   id: string;
   plannedDate: string;
@@ -64,6 +70,7 @@ export interface SocialPost {
   researchRefs: Array<{ title: string; url: string | null; source: string }>;
   reviewNotes: ReviewNote[];
   pendingFeedback: string | null;
+  imageStyle: string | null;
   approvedAt: string | null;
   rejectedReason: string | null;
   lastError: string | null;

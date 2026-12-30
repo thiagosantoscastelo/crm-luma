@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Pencil, RefreshCw, Send, ThumbsDown, Upload, Wand2, X } from "lucide-react";
 import { api, getApiErrorMessage } from "../../api/client";
 import { toastError, toastSuccess } from "../Toast";
-import { Badge, Button, Input, Label, LoadingState, Modal, Textarea } from "../ui";
-import { FORMATS, NETWORKS, SEGMENTS, SocialPost, StatusBadge, fmtDateTime, mediaUrl } from "./shared";
+import { Badge, Button, Input, Label, LoadingState, Modal, Select, Textarea } from "../ui";
+import { FORMATS, IMAGE_STYLES, NETWORKS, SEGMENTS, SocialPost, StatusBadge, fmtDateTime, mediaUrl } from "./shared";
 
 function toLocalInput(iso: string | null) {
   if (!iso) return "";
@@ -36,6 +36,23 @@ export function PostReview({ postId, onClose }: { postId: string; onClose: () =>
   });
 
   useEffect(() => setSlide(0), [post?.version]);
+  // Estilo da imagem desta peca ("" = padrao das configuracoes)
+  const [imageStyle, setImageStyle] = useState("");
+  useEffect(() => setImageStyle(post?.imageStyle ?? ""), [post?.imageStyle]);
+  const styleBody = imageStyle !== (post?.imageStyle ?? "") ? { imageStyle: imageStyle || null } : {};
+  const stylePicker = (
+    <label className="flex items-center gap-2 text-xs text-ink-600">
+      Estilo da imagem
+      <Select className="!w-auto !py-1 !text-xs" value={imageStyle} onChange={(e) => setImageStyle(e.target.value)}>
+        <option value="">Padrão das configurações</option>
+        {Object.entries(IMAGE_STYLES).map(([k, label]) => (
+          <option key={k} value={k}>
+            {label}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
 
   const done = (msg: string) => {
     toastSuccess(msg);
@@ -259,9 +276,10 @@ export function PostReview({ postId, onClose }: { postId: string; onClose: () =>
               placeholder="Ex.: troque a imagem por um gato, deixe a legenda mais curta e mude o CTA para 'Chame no WhatsApp'"
               confirmLabel="Enviar para ajuste"
               minLength={5}
+              extra={stylePicker}
               loading={action.isPending}
               onCancel={() => setMode("view")}
-              onConfirm={(feedback) => run("request-changes", "Pedido enviado. O agente vai refazer e submeter de novo.", { version: post.version, feedback })}
+              onConfirm={(feedback) => run("request-changes", "Pedido enviado. O agente vai refazer e submeter de novo.", { version: post.version, feedback, ...styleBody })}
             />
           )}
           {mode === "reject" && (
@@ -310,8 +328,9 @@ export function PostReview({ postId, onClose }: { postId: string; onClose: () =>
                   <RefreshCw size={16} /> Tentar publicar de novo
                 </Button>
               )}
+              {["PLANNED", "FAILED"].includes(post.status) && !post.approvedAt && stylePicker}
               {["PLANNED", "FAILED"].includes(post.status) && !post.approvedAt && (
-                <Button loading={action.isPending} onClick={() => run("regenerate", "O agente começou a criar esta peça")}>
+                <Button loading={action.isPending} onClick={() => run("regenerate", "O agente começou a criar esta peça", styleBody)}>
                   <Wand2 size={16} /> {post.status === "PLANNED" ? "Criar agora" : "Recriar"}
                 </Button>
               )}
@@ -389,6 +408,7 @@ function TextDecision(props: {
   confirmLabel: string;
   danger?: boolean;
   minLength?: number;
+  extra?: ReactNode;
   loading: boolean;
   onCancel: () => void;
   onConfirm: (text: string) => void;
@@ -398,13 +418,14 @@ function TextDecision(props: {
     <div className="space-y-2">
       <Label>{props.label}</Label>
       <Textarea rows={3} value={text} placeholder={props.placeholder} onChange={(e) => setText(e.target.value)} autoFocus />
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant={props.danger ? "danger" : "primary"} loading={props.loading} disabled={text.trim().length < (props.minLength ?? 0)} onClick={() => props.onConfirm(text.trim())}>
           {props.confirmLabel}
         </Button>
         <Button variant="ghost" onClick={props.onCancel}>
           Voltar
         </Button>
+        {props.extra && <span className="ml-auto">{props.extra}</span>}
       </div>
     </div>
   );

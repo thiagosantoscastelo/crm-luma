@@ -21,7 +21,7 @@ export const socialAiWorker = new Worker(
       case "plan":
         return updateEditorialCalendar();
       case "generate":
-        return generatePostContent(job.data.postId, job.data.feedback ?? null);
+        return generatePostContent(job.data.postId, job.data.feedback ?? null, job.data.newImage === true);
       case "publish":
         return publishPost(job.data.postId, job.data.version);
       case "sweep":
