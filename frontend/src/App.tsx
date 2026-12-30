@@ -18,6 +18,7 @@ import { Documentacao } from "./pages/Documentacao";
 import { MetaAds } from "./pages/MetaAds";
 import { SocialAI } from "./pages/SocialAI";
 import { TestarIA } from "./pages/TestarIA";
+import { Boletos } from "./pages/Boletos";
 
 export default function App() {
   return (
@@ -62,6 +63,14 @@ export default function App() {
           element={
             <ProtectedRoute adminOnly>
               <SocialAI />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/boletos"
+          element={
+            <ProtectedRoute adminOnly>
+              <Boletos />
             </ProtectedRoute>
           }
         />

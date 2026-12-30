@@ -19,6 +19,7 @@ import {
   Megaphone,
   Wand2,
   FlaskConical,
+  Landmark,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -41,6 +42,7 @@ const NAV_ITEMS = [
   { to: "/usuarios", label: "Usuários", icon: UserCog, adminOnly: true },
   { to: "/social-ai", label: "LUMA SOCIAL AI", icon: Wand2, adminOnly: true },
   { to: "/meta-ads", label: "Meta Ads", icon: Megaphone, adminOnly: true },
+  { to: "/boletos", label: "Pagar boletos", icon: Landmark, adminOnly: true },
   { to: "/testar-ia", label: "Testar IA", icon: FlaskConical, adminOnly: true },
   { to: "/configuracoes", label: "Configurações", icon: Settings, adminOnly: true },
 ];

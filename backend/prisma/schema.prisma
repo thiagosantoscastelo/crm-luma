@@ -898,3 +898,55 @@ model SocialResearchRun {
   @@index([createdAt])
   @@map("social_research_runs")
 }
+
+// ---------- Pagamento de boletos (contas da empresa) ----------
+
+// Credenciais da API do banco. Segredos, certificado e chave ficam criptografados (AES-256-GCM).
+model BankIntegration {
+  id                    String    @id @default(cuid())
+  provider              String    @unique // INTER
+  environment           String    @default("SANDBOX") // SANDBOX | PRODUCTION
+  clientId              String?   @map("client_id")
+  clientSecretEncrypted String?   @map("client_secret_encrypted") @db.Text
+  certificateEncrypted  String?   @map("certificate_encrypted") @db.Text
+  privateKeyEncrypted   String?   @map("private_key_encrypted") @db.Text
+  accountNumber         String?   @map("account_number")
+  lastTestAt            DateTime? @map("last_test_at")
+  lastTestOk            Boolean?  @map("last_test_ok")
+  lastTestMessage       String?   @map("last_test_message") @db.Text
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@map("bank_integrations")
+}
+
+// Boleto a pagar. Status: PENDENTE (no CRM, aguardando aprovacao) -> ENVIADO/AGENDADO/AGUARDANDO_APROVACAO (no banco)
+// -> PAGO, ou FALHOU / CANCELADO. bankStatus guarda o status bruto devolvido pelo banco.
+model BillPayment {
+  id                  String    @id @default(cuid())
+  barcode             String // so digitos: linha digitavel (47/48) ou codigo de barras (44)
+  kind                String    @default("BOLETO") // BOLETO | CONVENIO
+  amount              Decimal   @db.Decimal(12, 2)
+  dueDate             DateTime? @map("due_date") @db.Date
+  paymentDate         DateTime? @map("payment_date") @db.Date
+  beneficiaryName     String?   @map("beneficiary_name")
+  beneficiaryDocument String?   @map("beneficiary_document")
+  description         String?
+  fileUrl             String?   @map("file_url")
+  fileName            String?   @map("file_name")
+  status              String    @default("PENDENTE")
+  bankStatus          String?   @map("bank_status")
+  bankTransactionId   String?   @map("bank_transaction_id")
+  bankResponse        Json?     @map("bank_response")
+  errorMessage        String?   @map("error_message") @db.Text
+  createdById         String?   @map("created_by_id")
+  approvedById        String?   @map("approved_by_id")
+  sentAt              DateTime? @map("sent_at")
+  paidAt              DateTime? @map("paid_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([barcode])
+  @@map("bill_payments")
+}

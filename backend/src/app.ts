@@ -21,6 +21,7 @@ import { billingRemindersRouter } from "./modules/billing-reminders/billing-remi
 import { aiSettingsRouter } from "./modules/ai-settings/ai-settings.routes";
 import { settingsRouter } from "./modules/settings/settings.routes";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes";
+import { billPaymentsRouter } from "./modules/bill-payments/billPayments.routes";
 import { eventsRouter } from "./modules/events/events.routes";
 import { servicesRouter } from "./modules/services/services.routes";
 import { knowledgeRouter } from "./modules/knowledge/knowledge.routes";
@@ -54,6 +55,7 @@ app.use("/billing-reminders", billingRemindersRouter);
 app.use("/ai-settings", aiSettingsRouter);
 app.use("/settings", settingsRouter);
 app.use("/dashboard", dashboardRouter);
+app.use("/bill-payments", billPaymentsRouter);
 app.use("/events", eventsRouter);
 app.use("/services", servicesRouter);
 app.use("/knowledge", knowledgeRouter);
