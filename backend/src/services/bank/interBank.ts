@@ -128,7 +128,18 @@ async function getAccessToken(creds: InterCredentials): Promise<string> {
       body: form,
     });
   } catch (err) {
-    throw new BankApiError(`Não foi possível conectar ao Banco Inter: ${(err as Error).message}. Confira o certificado e a chave.`, null, false);
+    const message = (err as Error).message;
+    if (/unknown ca/i.test(message)) {
+      // O servidor do Inter nao reconhece quem emitiu o certificado: quase sempre e ambiente trocado.
+      throw new BankApiError(
+        creds.baseUrl === BASE_URL.SANDBOX
+          ? "O Sandbox do Inter não reconhece este certificado. Certificado gerado no Internet Banking é de Produção: troque o ambiente para Produção (ou use as credenciais criadas no portal Sandbox)."
+          : "O Inter (Produção) não reconhece este certificado. Se ele foi criado no portal Sandbox, troque o ambiente para Sandbox; senão, baixe de novo o .crt e o .key da aplicação.",
+        null,
+        false
+      );
+    }
+    throw new BankApiError(`Não foi possível conectar ao Banco Inter: ${message}. Confira o certificado e a chave.`, null, false);
   }
   if (res.status !== 200 || !res.body?.access_token) {
     throw new BankApiError(`O Banco Inter recusou a autenticação (HTTP ${res.status}). ${errorText(res.body)}`, res.status, false, res.body);
