@@ -196,15 +196,29 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   const [description, setDescription] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [result, setResult] = useState<{ created: number; errors: { source: string; error: string }[] } | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
 
   const importMutation = useMutation({
     mutationFn: async () => {
-      const form = new FormData();
-      form.append("codes", codes);
-      form.append("description", description);
-      files.forEach((f) => form.append("files", f));
-      return (await api.post<{ created: number; errors: { source: string; error: string }[] }>("/bill-payments/import", form)).data;
+      // Envia em partes (as linhas coladas vao junto com a primeira) para nao passar do limite por envio.
+      const BATCH = 20;
+      const batches: File[][] = [];
+      for (let i = 0; i < files.length; i += BATCH) batches.push(files.slice(i, i + BATCH));
+      if (batches.length === 0) batches.push([]);
+      const total = { created: 0, errors: [] as { source: string; error: string }[] };
+      for (let i = 0; i < batches.length; i++) {
+        setProgress(batches.length > 1 ? `Enviando parte ${i + 1} de ${batches.length}...` : null);
+        const form = new FormData();
+        if (i === 0) form.append("codes", codes);
+        form.append("description", description);
+        batches[i].forEach((f) => form.append("files", f));
+        const { data } = await api.post<{ created: number; errors: { source: string; error: string }[] }>("/bill-payments/import", form);
+        total.created += data.created;
+        total.errors.push(...data.errors);
+      }
+      return total;
     },
+    onSettled: () => setProgress(null),
     onSuccess: (data) => {
       setResult(data);
       if (data.created > 0) {
@@ -255,6 +269,7 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         <p className="text-xs text-ink-500">
           O CRM lê valor e vencimento do próprio código e confere os dígitos. Nada é pago aqui: os boletos ficam aguardando a sua aprovação.
         </p>
+        {progress && <p className="text-sm text-ink-600">{progress}</p>}
         {result && (
           <div className="rounded-lg bg-ink-50 p-3 text-sm">
             <p className="font-medium text-ink-800">{result.created} boleto(s) adicionado(s).</p>
